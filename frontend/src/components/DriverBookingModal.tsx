@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { DriverProfileOut, MatchCardOut } from "../types/api";
-import { Button, Icon } from "./ui";
+import { Button, Icon, type IconName } from "./ui";
+
+type PaymentMethod = "upi" | "wallet" | "cash";
 
 function formatPublishedAgo(iso?: string): string {
   if (!iso) return "recently";
@@ -23,8 +25,13 @@ interface DriverBookingModalProps {
   dropoffName: string;
   backendConnected: boolean;
   alreadyRequested: boolean;
+  walletBalance: number;
   onClose: () => void;
-  onConfirmBooking: (match: MatchCardOut, seatsRequested: number) => Promise<void>;
+  onConfirmBooking: (
+    match: MatchCardOut,
+    seatsRequested: number,
+    paymentMethod: string
+  ) => Promise<void>;
 }
 
 export default function DriverBookingModal({
@@ -33,6 +40,7 @@ export default function DriverBookingModal({
   dropoffName,
   backendConnected,
   alreadyRequested,
+  walletBalance,
   onClose,
   onConfirmBooking,
 }: DriverBookingModalProps) {
@@ -40,6 +48,9 @@ export default function DriverBookingModal({
   const [loading, setLoading] = useState(backendConnected);
   const [seatsRequested, setSeatsRequested] = useState(1);
   const [submitting, setSubmitting] = useState(false);
+  const [payment, setPayment] = useState<PaymentMethod>("upi");
+  const [showFare, setShowFare] = useState(false);
+  const [showReviews, setShowReviews] = useState(false);
 
   useEffect(() => {
     if (!backendConnected) {
@@ -74,7 +85,47 @@ export default function DriverBookingModal({
             is_default: true,
           },
         ],
-        feedbacks: [],
+        feedbacks: [
+          {
+            id: "fb-preview-1",
+            trip_id: "tr-preview-1",
+            driver_id: match.driver.id,
+            passenger_id: "pass-preview-1",
+            passenger_name: "Riya S.",
+            passenger_initials: "RS",
+            rating: 5,
+            comment: "On time, polite and drove carefully through the market stretch.",
+            is_negative_report: false,
+            report_reason: null,
+            created_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+          },
+          {
+            id: "fb-preview-2",
+            trip_id: "tr-preview-2",
+            driver_id: match.driver.id,
+            passenger_id: "pass-preview-2",
+            passenger_name: "Kabir M.",
+            passenger_initials: "KM",
+            rating: 4,
+            comment: "Good company, waited a couple of minutes at the gate.",
+            is_negative_report: false,
+            report_reason: null,
+            created_at: new Date(Date.now() - 9 * 86400000).toISOString(),
+          },
+          {
+            id: "fb-preview-3",
+            trip_id: "tr-preview-3",
+            driver_id: match.driver.id,
+            passenger_id: "pass-preview-3",
+            passenger_name: "Sana T.",
+            passenger_initials: "ST",
+            rating: 5,
+            comment: "Clean car with AC, dropped me right at the library block.",
+            is_negative_report: false,
+            report_reason: null,
+            created_at: new Date(Date.now() - 16 * 86400000).toISOString(),
+          },
+        ],
       });
       setLoading(false);
       return;
@@ -92,37 +143,64 @@ export default function DriverBookingModal({
   const totalFare = farePerSeat * seatsRequested;
   const defaultVehicle =
     profile?.vehicles?.find((v) => v.is_default) ?? profile?.vehicles?.[0];
+  const vehicleType = (defaultVehicle?.vehicle_type ?? match.vehicle_type).toLowerCase();
+  const vehicleSeats = defaultVehicle?.total_passenger_capacity ?? match.total_seats;
+  const luggage = vehicleType === "bike" ? "1 backpack" : "2 bags";
+  const ratingLabel =
+    profile && profile.rating_count > 0
+      ? profile.rating_avg.toFixed(1)
+      : null;
+  const reviewCount = profile?.rating_count ?? 0;
+  const feedBacks = profile?.feedbacks ?? [];
 
-  const handleBook = async () => {
+  const paymentOptions: {
+    id: PaymentMethod;
+    label: string;
+    short: string;
+    icon: IconName;
+  }[] = [
+    { id: "upi", label: "UPI", short: "Pay after approval", icon: "wallet" },
+    {
+      id: "wallet",
+      label: "Wallet",
+      short: `₹${Math.round(walletBalance)}`,
+      icon: "shield",
+    },
+    { id: "cash", label: "Cash", short: "On boarding", icon: "user" },
+  ];
+  const walletShort = walletBalance < totalFare;
+  const paymentLabel =
+    paymentOptions.find((option) => option.id === payment)?.label ?? "UPI";
+
+  useEffect(() => {
+    if (payment === "wallet" && walletShort) setPayment("upi");
+  }, [payment, walletShort]);
+
+  const handleBook = () => {
+    if (alreadyRequested || submitting) return;
     setSubmitting(true);
-    try {
-      await onConfirmBooking(match, seatsRequested);
-      onClose();
-    } finally {
-      setSubmitting(false);
-    }
+    onClose();
+    void onConfirmBooking(match, seatsRequested, paymentLabel);
   };
 
   return (
     <div className="overlay rebalance-overlay" onMouseDown={onClose}>
       <section
-        className="rebalance-modal booking-profile-modal"
+        className="rebalance-modal booking-profile-modal booking-compact"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <button type="button" className="icon-btn close-modal" onClick={onClose}>
           <Icon name="close" />
         </button>
 
-        <p className="eyebrow">DRIVER PROFILE &amp; BOOKING CONFIRMATION</p>
-
         {loading ? (
-          <div style={{ padding: "32px 0", textAlign: "center", color: "var(--muted)" }}>
-            Loading driver profile and verification details...
+          <div style={{ padding: "28px 0", textAlign: "center", color: "var(--muted)", fontSize: 13 }}>
+            Loading driver profile...
           </div>
         ) : (
           <>
-            {/* Driver Identity Header */}
-            <div className="booking-driver-head">
+            {/* Driver identity: rating beside name, completed rides next to it */}
+            <div className="bk-head">
               <div className={`pv-avatar ${match.driver.avatar_tone}`}>
                 {match.driver.profile_picture ? (
                   <img
@@ -134,179 +212,230 @@ export default function DriverBookingModal({
                   profile?.initials ?? match.driver.initials
                 )}
               </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="pv-name-row">
-                  <h2 style={{ margin: 0, fontSize: "22px" }}>
-                    {profile?.full_name ?? match.driver.full_name}
-                  </h2>
-                  {(profile?.driver_verification_status === "verified" ||
-                    match.driver.is_verified) && (
-                    <span className="verify-badge driver">
-                      <Icon name="shield" size={12} /> Verified Driver
-                    </span>
-                  )}
-                  {profile?.student_verification_status === "verified" && (
-                    <span className="verify-badge student">Verified Student</span>
-                  )}
+              <div className="bk-identity">
+                <div className="bk-name-row">
+                  <h2>{profile?.full_name ?? match.driver.full_name}</h2>
+                  <span className="bk-chip rating">
+                    <Icon name="spark" size={11} />
+                    {ratingLabel ?? "New"}
+                    {ratingLabel && <em>({reviewCount})</em>}
+                  </span>
+                  <span className="bk-chip trips">
+                    <Icon name="route" size={11} />
+                    {profile?.completed_rides_count ?? match.driver.shared_trips_count} rides
+                  </span>
                 </div>
-                <p className="pv-meta" style={{ margin: "4px 0" }}>
+                <p className="bk-meta">
                   {profile?.campus_name ?? match.driver.campus_name}
                   {profile?.department ? ` · ${profile.department}` : ""}
                   {profile?.profession ? ` · ${profile.profession.replace("_", " ")}` : ""}
                 </p>
-                <div className="booking-contact-row">
-                  <span>Email: <strong>{profile?.email || "Not provided"}</strong></span>
-                  <span>•</span>
-                  <span>Phone: <strong>{profile?.phone || "Not provided"}</strong></span>
+                <div className="bk-subline">
+                  {(profile?.driver_verification_status === "verified" ||
+                    match.driver.is_verified) && (
+                    <span className="bk-verified">
+                      <Icon name="shield" size={11} /> Verified driver
+                    </span>
+                  )}
+                  <span>{profile?.email || "Not provided"}</span>
+                  <span>·</span>
+                  <span>{profile?.phone || "Not provided"}</span>
                 </div>
               </div>
             </div>
 
-            {/* Trust, History & Vehicle Grid */}
-            <div className="booking-info-grid">
-              <div className="booking-info-box">
-                <span>COMPLETED RIDES</span>
-                <strong>{profile?.completed_rides_count ?? match.driver.shared_trips_count}</strong>
-                <small>Verified platform trips</small>
-              </div>
-              <div className="booking-info-box">
-                <span>DRIVER RATING</span>
-                <strong>
-                  {profile && profile.rating_count > 0
-                    ? `${profile.rating_avg.toFixed(1)} / 5.0`
-                    : "New Driver"}
-                </strong>
-                <small>{profile?.rating_count ?? 0} passenger reviews</small>
-              </div>
-              <div className="booking-info-box">
-                <span>VEHICLE DETAILS</span>
-                <strong>
-                  {defaultVehicle
-                    ? `${defaultVehicle.label} (${defaultVehicle.vehicle_type.toUpperCase()})`
-                    : `${match.vehicle_type.toUpperCase()}`}
-                </strong>
+            {/* Route + seats at the top */}
+            <div className="bk-route">
+              <div className="bk-route-info">
+                <div className="bk-route-line">
+                  <i className="bk-dot" />
+                  <span>{pickupName}</span>
+                  <Icon name="arrow" size={13} />
+                  <i className="bk-dot end" />
+                  <span>{dropoffName}</span>
+                </div>
                 <small>
-                  {defaultVehicle?.registration_number
-                    ? `Reg: ${defaultVehicle.registration_number}`
-                    : match.has_ac
-                      ? "Air conditioned"
-                      : "Standard"}
+                  Departs {match.departure_label} · +{match.detour_km.toFixed(1)} km detour ·{" "}
+                  {formatPublishedAgo(match.created_at)}
                 </small>
               </div>
+              <label className="bk-seat-pick">
+                <span>Seats</span>
+                <select
+                  value={seatsRequested}
+                  onChange={(e) => setSeatsRequested(Number(e.target.value))}
+                  aria-label="Seats to book"
+                >
+                  {Array.from(
+                    { length: Math.min(4, Math.max(1, match.available_seats)) },
+                    (_, i) => i + 1
+                  ).map((n) => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? "seat" : "seats"}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
-            {/* Previous Passenger Reviews */}
-            <div className="booking-reviews-section">
-              <span className="booking-section-label">PASSENGER REVIEWS</span>
-              {!profile?.feedbacks || profile.feedbacks.length === 0 ? (
-                <p className="pv-subcopy" style={{ margin: "6px 0 0" }}>
-                  No passenger reviews yet for this driver.
-                </p>
-              ) : (
-                <div className="booking-reviews-list">
-                  {profile.feedbacks.slice(0, 4).map((fb) => (
-                    <article key={fb.id} className="booking-review-item">
+            {/* Vehicle, seats and luggage in one strip */}
+            <div className="bk-vehicle">
+              <span className="bk-vehicle-name">
+                <Icon name="car" size={14} />
+                <strong>
+                  {defaultVehicle?.label ??
+                    `${match.vehicle_type === "bike" ? "Bike" : "Car"}`}
+                </strong>
+                <em>{vehicleType.toUpperCase()}</em>
+              </span>
+              <span>{vehicleSeats} seats</span>
+              <span>{defaultVehicle?.has_ac ?? match.has_ac ? "AC" : "Non-AC"}</span>
+              <span>
+                <Icon name="inbox" size={12} /> {luggage}
+              </span>
+              {defaultVehicle?.registration_number && (
+                <span className="bk-reg">{defaultVehicle.registration_number}</span>
+              )}
+            </div>
+
+            {/* Payment: one compact row */}
+            <div className="bk-pay">
+              <span className="bk-pay-label">Pay with</span>
+              <div className="bk-pay-pills" role="group" aria-label="Payment method">
+                {paymentOptions.map((option) => {
+                  const disabled = option.id === "wallet" && walletShort;
+                  const active = payment === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={`bk-pay-pill ${active ? "active" : ""}`}
+                      aria-pressed={active}
+                      disabled={disabled}
+                      onClick={() => setPayment(option.id)}
+                      title={disabled ? "Not enough wallet balance" : option.short}
+                    >
+                      <Icon name={active ? "check" : option.icon} size={13} />
+                      <strong>{option.label}</strong>
+                      <small>{disabled ? "Low balance" : option.short}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="bk-pay-note">
+                {payment === "upi"
+                  ? "UPI collect request is sent after the driver accepts. Nothing charged now."
+                  : payment === "wallet"
+                    ? `₹${Math.round(totalFare)} held from wallet, settled after the ride.`
+                    : `Pay ₹${Math.round(totalFare)} to the driver when you board.`}
+              </p>
+            </div>
+
+            {/* Fare line, expandable details */}
+            <div className="bk-fare">
+              <div className="bk-fare-line">
+                <span>
+                  ₹{Math.round(farePerSeat)}/seat × {seatsRequested}{" "}
+                  {seatsRequested === 1 ? "seat" : "seats"}
+                </span>
+                <span className="bk-fare-zero">₹0 hidden fees</span>
+                <button type="button" onClick={() => setShowFare((v) => !v)} aria-expanded={showFare}>
+                  Fare details
+                  <Icon name="chevron" size={12} />
+                </button>
+              </div>
+              {showFare && (
+                <div className="bk-fare-details">
+                  {match.pricing_breakdown && (
+                    <>
                       <div>
-                        <strong>{fb.passenger_name}</strong>
-                        <span>Rating: {fb.rating}/5</span>
+                        <span>
+                          Dynamic pricing ({match.vehicle_type.toUpperCase()} ·{" "}
+                          {match.pricing_breakdown.distance_km} km)
+                        </span>
+                        <span>
+                          Rs {match.pricing_breakdown.base_fare_inr} + Rs{" "}
+                          {match.pricing_breakdown.per_km_rate_inr}/km
+                        </span>
                       </div>
-                      {fb.comment && <p>{fb.comment}</p>}
-                    </article>
-                  ))}
+                      <div>
+                        <span>
+                          Terrain ({match.pricing_breakdown.terrain_type.replace("_", " ")}) ·
+                          Weather ({match.pricing_breakdown.weather_condition.replace("_", " ")})
+                        </span>
+                        <span>
+                          ×{match.pricing_breakdown.terrain_multiplier} · ×
+                          {match.pricing_breakdown.weather_multiplier}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  <div>
+                    <span>Fare per seat</span>
+                    <span>₹{Math.round(farePerSeat)}</span>
+                  </div>
+                  <div>
+                    <span>Platform / hidden fees</span>
+                    <span>₹0</span>
+                  </div>
+                  <p>
+                    Cancelling within 15 min of departure or after 2.5+ km travelled incurs a
+                    convenience fee (Rs 25 or 20% of fare).
+                  </p>
                 </div>
               )}
             </div>
 
-            {/* Transparent Fare & Booking Summary */}
-            <div className="booking-fare-card">
-              <div className="booking-fare-top">
-                <div>
-                  <span className="booking-section-label">ROUTE &amp; FARE BREAKDOWN</span>
-                  <strong>
-                    {pickupName} → {dropoffName}
-                  </strong>
-                  <small>
-                    Departs {match.departure_label} · +{match.detour_km.toFixed(1)} km detour ·
-                    Published {formatPublishedAgo(match.created_at)}
-                  </small>
-                </div>
-                <div className="booking-seat-picker">
-                  <small>SEATS</small>
-                  <select
-                    value={seatsRequested}
-                    onChange={(e) => setSeatsRequested(Number(e.target.value))}
-                    aria-label="Seats to book"
-                  >
-                    {Array.from(
-                      { length: Math.min(4, Math.max(1, match.available_seats)) },
-                      (_, i) => i + 1
-                    ).map((n) => (
-                      <option key={n} value={n}>
-                        {n} {n === 1 ? "seat" : "seats"}
-                      </option>
+            {/* Reviews at the bottom, behind a toggle */}
+            <div className="bk-reviews">
+              <button
+                type="button"
+                className="bk-reviews-toggle"
+                aria-expanded={showReviews}
+                onClick={() => setShowReviews((v) => !v)}
+              >
+                <span className="bk-section-label">Passenger reviews</span>
+                <span className="bk-reviews-summary">
+                  {ratingLabel ? `★ ${ratingLabel} · ${reviewCount} reviews` : "No reviews yet"}
+                </span>
+                <Icon name="chevron" size={13} />
+              </button>
+              {showReviews &&
+                (feedBacks.length === 0 ? (
+                  <p className="bk-review-empty">No passenger reviews yet for this driver.</p>
+                ) : (
+                  <div className="bk-review-list">
+                    {feedBacks.map((fb) => (
+                      <article key={fb.id} className="bk-review-item">
+                        <div>
+                          <strong>{fb.passenger_name}</strong>
+                          <span>★ {fb.rating}/5</span>
+                        </div>
+                        {fb.comment && <p>{fb.comment}</p>}
+                      </article>
                     ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="booking-fare-rows">
-                {match.pricing_breakdown && (
-                  <>
-                    <div>
-                      <span>
-                        Dynamic Pricing ({match.vehicle_type.toUpperCase()} ·{" "}
-                        {match.pricing_breakdown.distance_km} km)
-                      </span>
-                      <span>
-                        Rs {match.pricing_breakdown.base_fare_inr} base + Rs{" "}
-                        {match.pricing_breakdown.per_km_rate_inr}/km
-                      </span>
-                    </div>
-                    <div>
-                      <span>
-                        Terrain ({match.pricing_breakdown.terrain_type.replace("_", " ")}) · Weather (
-                        {match.pricing_breakdown.weather_condition.replace("_", " ")})
-                      </span>
-                      <span>
-                        ×{match.pricing_breakdown.terrain_multiplier} · ×
-                        {match.pricing_breakdown.weather_multiplier}
-                      </span>
-                    </div>
-                  </>
-                )}
-                <div>
-                  <span>Fare per seat</span>
-                  <span>₹{Math.round(farePerSeat)}</span>
-                </div>
-                <div>
-                  <span>Platform / hidden fees</span>
-                  <span>₹0 (No hidden charges)</span>
-                </div>
-                <div className="booking-fare-total">
-                  <strong>Total Payable Fare</strong>
-                  <strong>₹{Math.round(totalFare)}</strong>
-                </div>
-              </div>
-              <p className="booking-cancel-policy">
-                Cancellation Policy: Cancelling within 15 min of departure or after 2.5+ km
-                traveled incurs a convenience fee (Rs 25 or 20% of fare).
-              </p>
+                  </div>
+                ))}
             </div>
 
-            <div className="fb-actions" style={{ marginTop: "16px" }}>
-              <Button variant="secondary" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                disabled={alreadyRequested || submitting}
-                onClick={() => void handleBook()}
-              >
-                {alreadyRequested
-                  ? "Already Requested"
-                  : submitting
-                    ? "Confirming..."
-                    : `Confirm Booking · ₹${Math.round(totalFare)}`}
-              </Button>
+            {/* Sticky confirm footer */}
+            <div className="bk-footer">
+              <div className="bk-total">
+                <small>Total</small>
+                <strong>₹{Math.round(totalFare)}</strong>
+              </div>
+              <div className="bk-footer-actions">
+                <Button variant="secondary" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button disabled={alreadyRequested || submitting} onClick={() => void handleBook()}>
+                  {alreadyRequested
+                    ? "Already Requested"
+                    : submitting
+                      ? "Confirming..."
+                      : `Confirm booking · ₹${Math.round(totalFare)}`}
+                </Button>
+              </div>
             </div>
           </>
         )}

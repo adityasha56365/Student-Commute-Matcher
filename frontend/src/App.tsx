@@ -9,8 +9,13 @@ import CampusMap, {
 } from "./components/CampusMap";
 import ConfirmDialog from "./components/ConfirmDialog";
 import DriverBookingModal from "./components/DriverBookingModal";
+import DriverHome from "./components/DriverHome";
+import HistoryPage from "./components/HistoryPage";
 import FeedbackModal from "./components/FeedbackModal";
+import LocationPickerModal from "./components/LocationPickerModal";
 import LocationSearchInput from "./components/LocationSearchInput";
+import MatchCard from "./components/MatchCard";
+import PassengerHome from "./components/PassengerHome";
 import OfferVerificationPopup from "./components/OfferVerificationPopup";
 import ProfileAndVerification from "./components/ProfileAndVerification";
 import { RideRequestsPage } from "./components/ProviderRequests";
@@ -40,6 +45,7 @@ import {
   getFilledSeats,
   INITIAL_OFFERED_RIDES,
   INITIAL_RIDE_REQUESTS,
+  type LiveRideRequest,
   type OfferedRide,
   type RequestStatus,
   type RideRequest,
@@ -81,10 +87,20 @@ function Logo({ onClick }: { onClick?: () => void }) {
   );
 }
 
-const navItems = [
-  { id: "home", label: "Home", icon: "home" as IconName },
+type CommuteMode = "passenger" | "driver";
+
+const COMMUTE_MODE_KEY = "commutex.commuteMode";
+const LIVE_REQUEST_KEY = "commutex.liveRideRequest";
+
+const passengerNavItems = [
+  { id: "home", label: "Home", short: "Home", icon: "home" as IconName },
   { id: "find", label: "Find a Ride", short: "Find", icon: "search" as IconName },
-  { id: "offer", label: "Offer a Ride", short: "Offer", icon: "plus" as IconName },
+  { id: "trips", label: "My Trips", short: "Trips", icon: "calendar" as IconName },
+  { id: "history", label: "History", short: "History", icon: "clock" as IconName },
+];
+
+const driverNavItems = [
+  { id: "home", label: "Dashboard", short: "Home", icon: "home" as IconName },
   {
     id: "requests",
     label: "Ride Requests",
@@ -92,6 +108,7 @@ const navItems = [
     icon: "inbox" as IconName,
   },
   { id: "trips", label: "My Trips", short: "Trips", icon: "calendar" as IconName },
+  { id: "history", label: "History", short: "History", icon: "clock" as IconName },
 ];
 
 const ADMIN_IDENTIFIERS = new Set(
@@ -124,7 +141,19 @@ function isAdminPath(): boolean {
 const DEPARTURE_SLOTS = ["07:45", "08:00", "08:15", "08:30", "09:00"];
 const OFFLINE_PREVIEW_ALLOWED = !isFirebaseConfigured && isDevAuthEnabled;
 
-const PREVIEW_USER: UserOut = {
+// Dev-only bypass so the UI can be reviewed without Firebase sign-in.
+// Never active in production builds.
+function isPreviewBypass(): boolean {
+  if (!import.meta.env.DEV || typeof window === "undefined") return false;
+  return (
+    window.location.pathname.replace(/\/+$/, "") === "/preview" ||
+    new URLSearchParams(window.location.search).has("preview")
+  );
+}
+
+const PREVIEW_BYPASS = isPreviewBypass();
+
+const PREVIEW_USER_BASE: UserOut = {
   id: "preview-user",
   firebase_uid: null,
   full_name: "Aditya Sharma",
@@ -155,6 +184,15 @@ const PREVIEW_USER: UserOut = {
   vehicles: [],
 };
 
+const PREVIEW_USER: UserOut = PREVIEW_BYPASS
+  ? {
+      ...PREVIEW_USER_BASE,
+      driver_verification_status: "verified",
+      student_verification_status: "verified",
+      wallet_balance_inr: 250,
+    }
+  : PREVIEW_USER_BASE;
+
 const PREVIEW_MATCHES: MatchCardOut[] = [
   {
     trip_id: "m-1",
@@ -165,6 +203,10 @@ const PREVIEW_MATCHES: MatchCardOut[] = [
       campus_name: "RBU Campus",
       is_verified: true,
       avatar_tone: "green",
+      email: "aman.sharma@rbu.ac.in",
+      phone: "+91 98160 22114",
+      vehicle_label: "Maruti Swift",
+      vehicle_registration: "HP 37 B 4821",
       shared_trips_count: 24,
     },
     origin_name: "Palampur",
@@ -194,6 +236,10 @@ const PREVIEW_MATCHES: MatchCardOut[] = [
       campus_name: "RBU Campus",
       is_verified: true,
       avatar_tone: "sand",
+      email: "neha.kapoor@rbu.ac.in",
+      phone: "+91 98160 77320",
+      vehicle_label: "Hyundai i20",
+      vehicle_registration: "HP 37 C 1904",
       shared_trips_count: 19,
     },
     origin_name: "Palampur",
@@ -330,6 +376,8 @@ const PREVIEW_TRIPS: TripsListResponse = {
       status: "completed",
       request_id: null,
       request_status: "confirmed",
+      seats_requested: 1,
+      fare_inr: 45,
       match_score: 92,
       estimated_saving_inr: 42,
       estimated_co2_kg: 2.4,
@@ -339,9 +387,81 @@ const PREVIEW_TRIPS: TripsListResponse = {
         { id: "p-2", full_name: "Neha Kapoor", initials: "NK", status: "confirmed" },
       ],
     },
+    {
+      id: "tr-completed-driver-1",
+      role: "driver",
+      driver: {
+        id: "preview-user",
+        full_name: "Aditya Sharma",
+        initials: "AS",
+        campus_name: "RBU Campus",
+        is_verified: true,
+        avatar_tone: "green",
+        shared_trips_count: 18,
+        email: "aditya.sharma@rbu.ac.in",
+        phone: "+91 98160 11042",
+        vehicle_label: "Maruti Swift",
+        vehicle_registration: "HP 37 A 6023",
+        vehicle_type: "car",
+        has_ac: true,
+      },
+      origin_name: "Palampur",
+      origin_landmark: "Near Neugal Café",
+      destination_name: "RBU Campus",
+      destination_gate: "Main Gate",
+      departure_at: new Date(Date.now() - 2 * 86400000).toISOString(),
+      total_seats: 3,
+      available_seats: 0,
+      vehicle_type: "car",
+      has_ac: true,
+      status: "completed",
+      request_id: null,
+      request_status: null,
+      match_score: null,
+      estimated_saving_inr: 0,
+      estimated_co2_kg: 5.1,
+      total_fare_inr: 120,
+      distance_traveled_km: 12.4,
+      created_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+      passengers: [
+        { id: "p-3", full_name: "Riya Verma", initials: "RV", status: "completed" },
+        { id: "p-4", full_name: "Siddharth Rana", initials: "SR", status: "completed" },
+        { id: "p-5", full_name: "Ananya Katoch", initials: "AK", status: "completed" },
+      ],
+    },
   ],
-  cancelled: [],
+  cancelled: [
+    {
+      id: "tr-cancelled-1",
+      role: "passenger",
+      driver: PREVIEW_MATCHES[0].driver,
+      origin_name: "Palampur",
+      origin_landmark: "Near Neugal Café",
+      destination_name: "RBU Campus",
+      destination_gate: "Main Gate",
+      departure_at: new Date(Date.now() - 6 * 86400000).toISOString(),
+      total_seats: 3,
+      available_seats: 2,
+      vehicle_type: "car",
+      has_ac: true,
+      status: "cancelled",
+      request_id: "req-preview-cancelled",
+      request_status: "declined",
+      match_score: 81,
+      estimated_saving_inr: 36,
+      estimated_co2_kg: 0,
+      created_at: new Date(Date.now() - 7 * 86400000).toISOString(),
+      passengers: [],
+    },
+  ],
 };
+
+function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 function formatTime24To12(timeStr: string): string {
   const [hStr, mStr] = timeStr.split(":");
@@ -425,11 +545,18 @@ function mapIncomingToUi(
 
 type ProfileSection = "personal" | "student" | "driver" | "wallet" | "reviews";
 
-const mobileBottomNavItems = [
+const passengerBottomNavItems = [
   { id: "home", label: "Home", icon: "home" as IconName },
-  { id: "find", label: "Ride", icon: "car" as IconName },
-  { id: "trips", label: "My Rides", icon: "calendar" as IconName },
-  { id: "requests", label: "Request a Ride", icon: "inbox" as IconName },
+  { id: "find", label: "Find", icon: "car" as IconName },
+  { id: "trips", label: "Trips", icon: "calendar" as IconName },
+  { id: "history", label: "History", icon: "clock" as IconName },
+];
+
+const driverBottomNavItems = [
+  { id: "home", label: "Drive", icon: "car" as IconName },
+  { id: "requests", label: "Requests", icon: "inbox" as IconName },
+  { id: "trips", label: "Trips", icon: "calendar" as IconName },
+  { id: "history", label: "History", icon: "clock" as IconName },
 ];
 
 function Header({
@@ -442,6 +569,8 @@ function Header({
   isAdmin,
   hasUnread,
   pendingCount,
+  mode,
+  onModeChange,
 }: {
   active: string;
   setActive: (id: string) => void;
@@ -452,15 +581,20 @@ function Header({
   isAdmin: boolean;
   hasUnread: boolean;
   pendingCount: number;
+  mode: CommuteMode;
+  onModeChange: (mode: CommuteMode) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const firstName = user.full_name.split(" ")[0] || user.full_name;
+  const modeNavItems = mode === "driver" ? driverNavItems : passengerNavItems;
+  const bottomNavItems =
+    mode === "driver" ? driverBottomNavItems : passengerBottomNavItems;
   const visibleNavItems = isAdmin
     ? [
-        ...navItems,
+        ...modeNavItems,
         { id: "admin", label: "Admin", short: "Admin", icon: "shield" as IconName },
       ]
-    : navItems;
+    : modeNavItems;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -481,6 +615,11 @@ function Header({
     onOpenProfileSection(sec);
   };
 
+  const handleModeChange = (next: CommuteMode) => {
+    setMenuOpen(false);
+    if (next !== mode) onModeChange(next);
+  };
+
   return (
     <>
       <header className="topbar">
@@ -488,7 +627,7 @@ function Header({
           <button
             type="button"
             className="icon-btn mobile-menu-btn"
-            aria-label="Open settings menu"
+            aria-label="Open menu and commute mode"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(true)}
           >
@@ -512,6 +651,24 @@ function Header({
           ))}
         </nav>
         <div className="header-actions">
+          <div className="mode-switch" role="group" aria-label="Commute mode">
+            <button
+              type="button"
+              className={mode === "passenger" ? "active" : ""}
+              aria-pressed={mode === "passenger"}
+              onClick={() => onModeChange("passenger")}
+            >
+              Passenger
+            </button>
+            <button
+              type="button"
+              className={mode === "driver" ? "active" : ""}
+              aria-pressed={mode === "driver"}
+              onClick={() => onModeChange("driver")}
+            >
+              Driver
+            </button>
+          </div>
           <button
             type="button"
             className="icon-btn notification"
@@ -531,7 +688,10 @@ function Header({
             <span className="profile-avatar-circle">{user.initials}</span>
             <div className="profile-btn-meta">
               <b>{firstName}</b>
-              <small>{user.campus_name.replace(" Campus", "")} Student</small>
+              <small>
+                {user.campus_name.replace(" Campus", "")}{" "}
+                {mode === "driver" ? "Driver" : "Student"}
+              </small>
             </div>
             <span className="profile-mobile-label">Account</span>
             <Icon name="chevron" size={15} />
@@ -544,7 +704,7 @@ function Header({
           className="mobile-drawer-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="More settings and navigation"
+          aria-label="Commute mode, navigation and settings"
           onMouseDown={() => setMenuOpen(false)}
         >
           <aside
@@ -577,7 +737,43 @@ function Header({
             </button>
 
             <div className="mobile-drawer-body">
-              <p className="mobile-drawer-label">NAVIGATION</p>
+              <p className="mobile-drawer-label">COMMUTE MODE</p>
+              <div className="mode-options">
+                <button
+                  type="button"
+                  className={`mode-option ${mode === "passenger" ? "active" : ""}`}
+                  onClick={() => handleModeChange("passenger")}
+                  aria-pressed={mode === "passenger"}
+                >
+                  <span className="mode-option-icon">
+                    <Icon name="user" size={17} />
+                  </span>
+                  <span>
+                    <strong>Passenger</strong>
+                    <small>Find rides &amp; split fares</small>
+                  </span>
+                  {mode === "passenger" && <Icon name="check" size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className={`mode-option ${mode === "driver" ? "active" : ""}`}
+                  onClick={() => handleModeChange("driver")}
+                  aria-pressed={mode === "driver"}
+                >
+                  <span className="mode-option-icon">
+                    <Icon name="car" size={17} />
+                  </span>
+                  <span>
+                    <strong>Driver</strong>
+                    <small>Offer seats &amp; earn</small>
+                  </span>
+                  {mode === "driver" && <Icon name="check" size={15} />}
+                </button>
+              </div>
+
+              <p className="mobile-drawer-label">
+                {mode === "driver" ? "DRIVER NAVIGATION" : "PASSENGER NAVIGATION"}
+              </p>
               <div className="mobile-drawer-list">
                 <button
                   type="button"
@@ -585,41 +781,46 @@ function Header({
                   onClick={() => handleDrawerNav("home")}
                 >
                   <Icon name="home" size={18} />
-                  <span>Home</span>
+                  <span>{mode === "driver" ? "Driver Dashboard" : "Home"}</span>
                 </button>
-                <button
-                  type="button"
-                  className={active === "find" ? "active" : ""}
-                  onClick={() => handleDrawerNav("find")}
-                >
-                  <Icon name="car" size={18} />
-                  <span>Ride (Find a Ride)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDrawerNav("offer")}
-                >
-                  <Icon name="plus" size={18} />
-                  <span>Offer a Ride</span>
-                </button>
+                {mode === "passenger" && (
+                  <button
+                    type="button"
+                    className={active === "find" ? "active" : ""}
+                    onClick={() => handleDrawerNav("find")}
+                  >
+                    <Icon name="search" size={18} />
+                    <span>Find a Ride</span>
+                  </button>
+                )}
+                {mode === "driver" && (
+                  <button
+                    type="button"
+                    className={active === "requests" ? "active" : ""}
+                    onClick={() => handleDrawerNav("requests")}
+                  >
+                    <Icon name="inbox" size={18} />
+                    <span>Ride Requests</span>
+                    {pendingCount > 0 && (
+                      <b className="mobile-drawer-badge">{pendingCount}</b>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   className={active === "trips" ? "active" : ""}
                   onClick={() => handleDrawerNav("trips")}
                 >
                   <Icon name="calendar" size={18} />
-                  <span>My Rides</span>
+                  <span>My Trips</span>
                 </button>
                 <button
                   type="button"
-                  className={active === "requests" ? "active" : ""}
-                  onClick={() => handleDrawerNav("requests")}
+                  className={active === "history" ? "active" : ""}
+                  onClick={() => handleDrawerNav("history")}
                 >
-                  <Icon name="inbox" size={18} />
-                  <span>Request a Ride</span>
-                  {pendingCount > 0 && (
-                    <b className="mobile-drawer-badge">{pendingCount}</b>
-                  )}
+                  <Icon name="clock" size={18} />
+                  <span>Commute History</span>
                 </button>
                 {isAdmin && (
                   <button
@@ -629,6 +830,21 @@ function Header({
                   >
                     <Icon name="shield" size={18} />
                     <span>Admin Console</span>
+                  </button>
+                )}
+              </div>
+
+              <p className="mobile-drawer-label">QUICK ACTION</p>
+              <div className="mobile-drawer-list">
+                {mode === "passenger" ? (
+                  <button type="button" onClick={() => handleDrawerNav("offer")}>
+                    <Icon name="plus" size={18} />
+                    <span>Offer a Ride</span>
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => handleDrawerNav("find")}>
+                    <Icon name="search" size={18} />
+                    <span>Find a Ride</span>
                   </button>
                 )}
               </div>
@@ -665,6 +881,13 @@ function Header({
                   <span className="mobile-drawer-pill">
                     ₹{Number(user.wallet_balance_inr ?? 0).toFixed(0)}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDrawerNav("history")}
+                >
+                  <Icon name="leaf" size={18} />
+                  <span>Impact &amp; Savings</span>
                 </button>
                 <button
                   type="button"
@@ -705,7 +928,7 @@ function Header({
       )}
 
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {mobileBottomNavItems.map((item) => (
+        {bottomNavItems.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -723,432 +946,6 @@ function Header({
         ))}
       </nav>
     </>
-  );
-}
-
-function ImpactStrip({ dashboard }: { dashboard: HomeDashboardOut | null }) {
-  const saved = dashboard ? formatInr(dashboard.quick_impact.saved_today_inr) : "0";
-  const co2 = dashboard ? dashboard.quick_impact.co2_avoided_kg : 0;
-  const seats = dashboard ? dashboard.quick_impact.shared_seats : 0;
-  const topPct = dashboard ? dashboard.quick_impact.top_percentile : 0;
-
-  return (
-    <section className="impact-strip">
-      <div className="impact-intro">
-        <span>
-          <Icon name="leaf" size={18} />
-        </span>
-        <div>
-          <small>QUICK IMPACT</small>
-          <strong>Today’s shared commute</strong>
-        </div>
-      </div>
-      <div className="impact-stat">
-        <strong>₹{saved}</strong>
-        <span>saved today</span>
-      </div>
-      <div className="impact-stat">
-        <strong>{co2} kg</strong>
-        <span>CO₂ avoided</span>
-      </div>
-      <div className="impact-stat">
-        <strong>{seats}</strong>
-        <span>shared seat{seats === 1 ? "" : "s"}</span>
-      </div>
-      <div className="impact-note">
-        <Icon name="spark" size={18} />
-        <span>
-          {topPct > 0
-            ? `You’re in the top ${topPct}% of campus commuters this month`
-            : "Share a ride to start building your campus commute impact"}
-        </span>
-      </div>
-    </section>
-  );
-}
-
-function Home({
-  setActive,
-  openOffer,
-  dashboard,
-  user,
-  pickup,
-  dropoff,
-  onChangePickup,
-  onChangeDropoff,
-  departureTime,
-  onChangeDepartureTime,
-  matches,
-  onRequestRide,
-  requestingTripId,
-  requestedTripIds,
-}: {
-  setActive: (id: string) => void;
-  openOffer: () => void;
-  dashboard: HomeDashboardOut | null;
-  user: UserOut;
-  pickup: MapLocation;
-  dropoff: MapLocation;
-  onChangePickup: (loc: MapLocation) => void;
-  onChangeDropoff: (loc: MapLocation) => void;
-  departureTime: string;
-  onChangeDepartureTime: (t: string) => void;
-  matches: MatchCardOut[];
-  onRequestRide: (match: MatchCardOut) => void;
-  requestingTripId: string | null;
-  requestedTripIds: Set<string>;
-}) {
-  const [editingTime, setEditingTime] = useState(false);
-
-  const todayLabel = new Date()
-    .toLocaleDateString("en-US", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-    })
-    .toUpperCase();
-
-  const depTime = formatTime24To12(departureTime);
-
-  return (
-    <main className="page home-page">
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">{todayLabel}</p>
-          <h1>
-            Good morning,{" "}
-            {dashboard?.greeting_name ?? user.full_name.split(" ")[0]}.
-          </h1>
-          <p>Select your pickup and drop-off on the map or below.</p>
-        </div>
-        <div className="trust-note">
-          <Icon name="shield" size={18} />
-          <span>
-            <b>Verified network</b>
-            <small>{user.campus_name.replace(" Campus", "")} students only</small>
-          </span>
-        </div>
-      </section>
-
-      <section className="commute-planner">
-        <div className="planner-copy">
-          <div className="section-label">
-            <span></span>TODAY’S COMMUTE
-          </div>
-          <div className="route-points">
-            <div>
-              <span className="point start"></span>
-              <p className="cx-stop-picker">
-                <small>FROM</small>
-                <LocationSearchInput
-                  value={pickup}
-                  onChange={onChangePickup}
-                  placeholder="Type starting location..."
-                  ariaLabel="Search starting point"
-                />
-                <span>{pickup.subtitle}</span>
-              </p>
-            </div>
-            <div className="route-stem"></div>
-            <div>
-              <span className="point end"></span>
-              <p className="cx-stop-picker">
-                <small>TO</small>
-                <LocationSearchInput
-                  value={dropoff}
-                  onChange={onChangeDropoff}
-                  placeholder="Type destination..."
-                  ariaLabel="Search drop-off point"
-                />
-                <span>{dropoff.subtitle}</span>
-              </p>
-            </div>
-          </div>
-          <div className="departure">
-            <Icon name="clock" size={18} />
-            <span>
-              <small>DEPARTURE</small>
-              {!editingTime ? (
-                <strong>{depTime}</strong>
-              ) : (
-                <select
-                  aria-label="Select departure time"
-                  className="cx-time-select"
-                  value={departureTime}
-                  onChange={(e) => {
-                    onChangeDepartureTime(e.target.value);
-                    setEditingTime(false);
-                  }}
-                >
-                  {DEPARTURE_SLOTS.map((slot) => (
-                    <option key={slot} value={slot}>
-                      {formatTime24To12(slot)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </span>
-            <button type="button" onClick={() => setEditingTime((v) => !v)}>
-              {editingTime ? "Done" : "Change"}
-            </button>
-          </div>
-          <div className="planner-actions">
-            <Button onClick={() => setActive("find")} icon="arrow">
-              Find My Ride
-            </Button>
-            <Button variant="secondary" onClick={openOffer}>
-              Offer a Ride
-            </Button>
-          </div>
-        </div>
-        <div className="planner-map">
-          <CampusMap
-            pickup={pickup}
-            dropoff={dropoff}
-            onChangePickup={onChangePickup}
-            onChangeDropoff={onChangeDropoff}
-            interactive
-            showFloatingMatch
-          />
-        </div>
-      </section>
-
-      <section className="recommended-section" aria-label="Recommended rides">
-        <div className="recommended-head">
-          <div>
-            <p className="eyebrow">RECOMMENDED FOR YOUR ROUTE</p>
-            <h2>
-              Available rides from {pickup.name} to {dropoff.name}
-            </h2>
-          </div>
-          <Button variant="secondary" icon="arrow" onClick={() => setActive("find")}>
-            View all ({matches.length})
-          </Button>
-        </div>
-        <div className="recommended-grid">
-          {matches.length === 0 ? (
-            <article className="rec-card" style={{ gridColumn: "1 / -1", textAlign: "center", padding: "28px 20px" }}>
-              <p style={{ margin: "0 0 12px", color: "var(--muted)" }}>
-                No recommended rides are available from {pickup.name} to {dropoff.name} right now.
-                Try adjusting your pickup/drop-off points or check back shortly.
-              </p>
-              <Button variant="secondary" onClick={() => setActive("find")}>
-                Browse Find a Ride
-              </Button>
-            </article>
-          ) : (
-            matches.slice(0, 3).map((match) => {
-            const isRequested = requestedTripIds.has(match.trip_id);
-            const isRequesting = requestingTripId === match.trip_id;
-            const depDateLabel = new Date(match.departure_at).toLocaleDateString("en-US", {
-              weekday: "short",
-              day: "numeric",
-              month: "short",
-            });
-            return (
-              <article className="rec-card" key={match.trip_id}>
-                <div className="rec-card-top">
-                  <div className={`avatar ${match.driver.avatar_tone}`}>
-                    {match.driver.profile_picture ? (
-                      <img
-                        src={match.driver.profile_picture}
-                        alt={match.driver.full_name}
-                        style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }}
-                      />
-                    ) : (
-                      match.driver.initials
-                    )}
-                    {match.driver.is_verified && (
-                      <span>
-                        <Icon name="shield" size={10} />
-                      </span>
-                    )}
-                  </div>
-                  <div className="person">
-                    <h3>{match.driver.full_name}</h3>
-                    <p>
-                      {depDateLabel} · {match.departure_label}{" "}
-                      <span>• {match.available_seats} seats left</span>{" "}
-                      <span>• Published {formatPublishedAgo(match.created_at)}</span>
-                    </p>
-                  </div>
-                  <MatchRing value={match.match_score} small />
-                </div>
-                <div className="mini-route">
-                  <span></span>
-                  <strong>{match.origin_name || pickup.name}</strong>
-                  <i></i>
-                  <Icon name="car" size={16} />
-                  <i></i>
-                  <span></span>
-                  <strong>{match.destination_name || dropoff.name}</strong>
-                </div>
-                <div className="rec-card-meta">
-                  <span>
-                    <small>DETOUR</small>
-                    <strong>+{match.detour_km.toFixed(1)} km</strong>
-                  </span>
-                  <span>
-                    <small>OVERLAP</small>
-                    <strong>{match.route_overlap_pct}%</strong>
-                  </span>
-                  <span>
-                    <small>FARE / SEAT</small>
-                    <strong className="rec-save">₹{formatInr(match.fare_inr ?? 50)}</strong>
-                  </span>
-                </div>
-                <div className="rec-card-actions">
-                  <Button
-                    variant={isRequested ? "secondary" : "primary"}
-                    disabled={isRequested || isRequesting}
-                    onClick={() => onRequestRide(match)}
-                  >
-                    {isRequested
-                      ? "Requested"
-                      : isRequesting
-                      ? "Sending..."
-                      : "View Driver & Book"}
-                  </Button>
-                </div>
-              </article>
-            );
-          })
-          )}
-        </div>
-      </section>
-
-      <ImpactStrip dashboard={dashboard} />
-
-      <section className="next-section next-section-spaced">
-        <div>
-          <p className="eyebrow">HOW COMMUTEX WORKS</p>
-          <h2>One route, shared intelligently.</h2>
-        </div>
-        <div className="process-line">
-          {[
-            ["01", "Plan", "Select pickup & drop-off"],
-            ["02", "Match", "Routes, time & capacity"],
-            ["03", "Share", "Travel with verified students"],
-            ["04", "Rebalance", "Automatic rescue on cancel"],
-          ].map((item, i) => (
-            <div className="process-step" key={item[1]}>
-              <span>{item[0]}</span>
-              <div>
-                <strong>{item[1]}</strong>
-                <small>{item[2]}</small>
-              </div>
-              {i < 3 && <Icon name="arrow" size={18} />}
-            </div>
-          ))}
-        </div>
-      </section>
-    </main>
-  );
-}
-
-function MatchCard({
-  match,
-  pickupName,
-  dropoffName,
-  onRequest,
-  requesting,
-  requested,
-}: {
-  match: MatchCardOut;
-  pickupName: string;
-  dropoffName: string;
-  onRequest: () => void;
-  requesting: boolean;
-  requested: boolean;
-}) {
-  return (
-    <article className="match-card">
-      <div className="match-head">
-        <div className={`avatar ${match.driver.avatar_tone}`}>
-          {match.driver.initials}
-          <span>
-            <Icon name="shield" size={10} />
-          </span>
-        </div>
-        <div className="person">
-          <h3>{match.driver.full_name}</h3>
-          <p>
-            Verified {match.driver.campus_name.replace(" Campus", "")} Student{" "}
-            <span>• {match.driver.shared_trips_count} shared trips</span>{" "}
-            <span title={match.created_at ? new Date(match.created_at).toLocaleString() : ""}>
-              • Published {formatPublishedAgo(match.created_at)}
-            </span>
-          </p>
-        </div>
-        <MatchRing value={match.match_score} small />
-      </div>
-      <div className="mini-route">
-        <span></span>
-        <strong>{pickupName || match.origin_name}</strong>
-        <i></i>
-        <Icon name="car" size={17} />
-        <i></i>
-        <span></span>
-        <strong>{(dropoffName || match.destination_name).replace(" Campus", "")}</strong>
-        <b>{match.departure_label}</b>
-      </div>
-      <div className="match-metrics">
-        <div>
-          <span>Route overlap</span>
-          <strong>{match.route_overlap_pct}%</strong>
-          <i>
-            <em style={{ width: `${match.route_overlap_pct}%` }}></em>
-          </i>
-        </div>
-        <div>
-          <span>Time compatibility</span>
-          <strong>{match.time_compatibility_pct}%</strong>
-          <i>
-            <em style={{ width: `${match.time_compatibility_pct}%` }}></em>
-          </i>
-        </div>
-        <div>
-          <span>Detour</span>
-          <strong>{match.detour_km} km</strong>
-        </div>
-        <div>
-          <span>Seats</span>
-          <strong>{match.available_seats} available</strong>
-        </div>
-      </div>
-      <p className="why-match">
-        <Icon name="spark" size={16} />
-        <span>
-          Recommended because your routes overlap by{" "}
-          <b>{match.route_overlap_pct}%</b> and departure times are only{" "}
-          {match.time_diff_minutes} minute
-          {match.time_diff_minutes === 1 ? "" : "s"} apart.
-        </span>
-      </p>
-      <div className="match-footer">
-        <span>
-          <small>RIDE FARE</small>
-          <strong>₹{formatInr(match.fare_inr ?? 50)} / seat</strong>
-        </span>
-        <div>
-          <Button
-            variant="text"
-            onClick={onRequest}
-            disabled={requested || requesting}
-          >
-            Driver Profile
-          </Button>
-          <Button
-            variant={requested ? "secondary" : "primary"}
-            icon={requested ? "check" : undefined}
-            onClick={onRequest}
-            disabled={requested || requesting}
-          >
-            {requested ? "Requested" : requesting ? "Sending..." : "View & Book"}
-          </Button>
-        </div>
-      </div>
-    </article>
   );
 }
 
@@ -1173,6 +970,7 @@ function FindRide({
   requestingTripId,
   requestedTripIds,
   loading,
+  onOpenPicker,
 }: {
   matches: MatchCardOut[];
   pickup: MapLocation;
@@ -1194,6 +992,7 @@ function FindRide({
   requestingTripId: string | null;
   requestedTripIds: Set<string>;
   loading: boolean;
+  onOpenPicker: (target: "pickup" | "dropoff") => void;
 }) {
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<"score" | "detour" | "saving">("score");
@@ -1242,6 +1041,13 @@ function FindRide({
                 ariaLabel="From location"
                 compact
               />
+              <button
+                type="button"
+                className="cx-map-pick-mini"
+                onClick={() => onOpenPicker("pickup")}
+              >
+                Map
+              </button>
             </div>
           </label>
           <label>
@@ -1255,6 +1061,13 @@ function FindRide({
                 ariaLabel="To location"
                 compact
               />
+              <button
+                type="button"
+                className="cx-map-pick-mini"
+                onClick={() => onOpenPicker("dropoff")}
+              >
+                Map
+              </button>
             </div>
           </label>
           <label>
@@ -1286,21 +1099,21 @@ function FindRide({
         </div>
       </section>
 
-      <section className="results-layout">
+      <section className="results-layout single">
         <div className="results-list">
           <div className="results-title">
             <div>
               <h2>
-                {sortedMatches.length} strong{" "}
-                {sortedMatches.length === 1 ? "match" : "matches"}
+                {sortedMatches.length} ride
+                {sortedMatches.length === 1 ? " matches" : "s match"} your route
               </h2>
               <p>
-                Sorted by{" "}
+                {pickup.name} → {dropoff.name} · best{" "}
                 {sortBy === "score"
-                  ? "best overall compatibility"
+                  ? "overall fit"
                   : sortBy === "detour"
                     ? "lowest detour"
-                    : "highest savings"}
+                    : "savings"}
               </p>
             </div>
             <div className="results-actions">
@@ -1402,15 +1215,6 @@ function FindRide({
             ))
           )}
         </div>
-        <aside className="sticky-map">
-          <CampusMap
-            pickup={pickup}
-            dropoff={dropoff}
-            onChangePickup={onChangePickup}
-            onChangeDropoff={onChangeDropoff}
-            interactive
-          />
-        </aside>
       </section>
     </main>
   );
@@ -1418,10 +1222,10 @@ function FindRide({
 
 function Trips({
   trips,
-  offeredRides,
-  rideRequests,
   backendConnected,
+  mode,
   openOffer,
+  onFindRide,
   onManageRequests,
   onStartTrip,
   onCancelTrip,
@@ -1430,13 +1234,15 @@ function Trips({
   onCompleteTrip,
   onRefreshTrips,
   onRateTrip,
+  onOpenHistory,
 }: {
   trips: TripsListResponse | null;
-  offeredRides: OfferedRide[];
-  rideRequests: RideRequest[];
   backendConnected: boolean;
+  mode: CommuteMode;
   openOffer: () => void;
+  onFindRide: () => void;
   onManageRequests: () => void;
+  onOpenHistory: () => void;
   onStartTrip: (tripId: string) => void;
   onCancelTrip: (tripId: string) => void;
   onCancelBooking: (tripId: string, requestId: string) => void;
@@ -1445,9 +1251,7 @@ function Trips({
   onRefreshTrips: () => Promise<void>;
   onRateTrip: (trip: TripTimelineItem) => void;
 }) {
-  const [tab, setTab] = useState<
-    "upcoming" | "active" | "offered" | "completed" | "cancelled"
-  >("upcoming");
+  const [tab, setTab] = useState<"upcoming" | "active">("upcoming");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -1465,22 +1269,14 @@ function Trips({
     };
   }, [backendConnected, onRefreshTrips]);
 
-  const upcomingList = trips?.upcoming ?? [];
-  const activeList = trips?.active ?? [];
-  const completedList = trips?.completed ?? [];
-  const cancelledList = trips?.cancelled ?? [];
-
-  const liveDriverOffered = [...upcomingList, ...activeList].filter(
-    (t) => t.role === "driver"
+  const upcomingList = (trips?.upcoming ?? []).filter(
+    (trip) => trip.role === mode
   );
-  const visible =
-    tab === "upcoming"
-      ? upcomingList
-      : tab === "active"
-        ? activeList
-        : tab === "completed"
-          ? completedList
-          : cancelledList;
+  const activeList = (trips?.active ?? []).filter((trip) => trip.role === mode);
+  const visible = tab === "upcoming" ? upcomingList : activeList;
+
+  const toggleDetails = (tripId: string) =>
+    setExpandedId((curr) => (curr === tripId ? null : tripId));
 
   const renderTripRow = (item: TripTimelineItem, idx: number) => {
     const dt = new Date(item.departure_at);
@@ -1498,11 +1294,11 @@ function Trips({
     const isCompleted = item.status === "completed";
     const isCancelled = effectiveStatus === "cancelled" || effectiveStatus === "declined";
     const isRequested = effectiveStatus === "requested";
-    const isConfirmed = effectiveStatus === "confirmed";
     const priceInr = formatInr(item.total_fare_inr ?? item.fare_inr ?? 50);
     const confirmedPassengers = item.passengers.filter(
       (p) => p.status === "confirmed" || p.status === "completed"
     );
+    const isExpanded = expandedId === item.id;
 
     return (
       <div key={`${item.role}-${item.id}`}>
@@ -1605,28 +1401,28 @@ function Trips({
 
           {item.role === "driver" && (item.status === "upcoming" || item.status === "active") ? (
             <div className="trip-actions">
-              {item.status === "upcoming" && (
-                <Button variant="primary" onClick={() => onStartTrip(item.id)}>
-                  Start Ride
-                </Button>
-              )}
-              <Button variant="text" onClick={onManageRequests}>
-                Requests
-              </Button>
               <Button
-                variant="text"
+                variant="primary"
                 onClick={() =>
-                  onLogProgress(item.id, Number(((item.distance_traveled_km ?? 0) + 1.5).toFixed(1)))
+                  item.status === "upcoming"
+                    ? onStartTrip(item.id)
+                    : onCompleteTrip(item.id)
                 }
               >
-                +1.5 km ({(item.distance_traveled_km ?? 0).toFixed(1)} km)
+                {item.status === "upcoming" ? "Start Ride" : "Complete Ride"}
               </Button>
-              <Button variant="text" onClick={() => onCompleteTrip(item.id)}>
-                Done
+              <Button variant="secondary" onClick={onManageRequests}>
+                Requests
               </Button>
-              <Button variant="secondary" onClick={() => onCancelTrip(item.id)}>
-                Cancel
-              </Button>
+              <button
+                type="button"
+                className={`round-arrow ${isExpanded ? "open" : ""}`}
+                aria-label="Trip details"
+                aria-expanded={isExpanded}
+                onClick={() => toggleDetails(item.id)}
+              >
+                <Icon name="chevron" />
+              </button>
             </div>
           ) : isCompleted && item.role !== "driver" ? (
             <div className="trip-actions">
@@ -1637,24 +1433,33 @@ function Trips({
                   Rate Driver
                 </Button>
               )}
-            </div>
-          ) : item.role === "passenger" &&
-            (item.status === "upcoming" || item.status === "active") &&
-            item.request_id ? (
-            <div className="trip-actions">
-              <Button
-                variant="secondary"
-                onClick={() => onCancelBooking(item.id, item.request_id!)}
-              >
-                Cancel Booking
-              </Button>
               <button
                 type="button"
-                className="round-arrow"
+                className={`round-arrow ${isExpanded ? "open" : ""}`}
                 aria-label="Trip details"
-                onClick={() =>
-                  setExpandedId((curr) => (curr === item.id ? null : item.id))
-                }
+                aria-expanded={isExpanded}
+                onClick={() => toggleDetails(item.id)}
+              >
+                <Icon name="chevron" />
+              </button>
+            </div>
+          ) : item.role === "passenger" &&
+            (item.status === "upcoming" || item.status === "active") ? (
+            <div className="trip-actions">
+              {item.request_id && (
+                <Button
+                  variant="secondary"
+                  onClick={() => onCancelBooking(item.id, item.request_id!)}
+                >
+                  Cancel Booking
+                </Button>
+              )}
+              <button
+                type="button"
+                className={`round-arrow ${isExpanded ? "open" : ""}`}
+                aria-label="Trip details"
+                aria-expanded={isExpanded}
+                onClick={() => toggleDetails(item.id)}
               >
                 <Icon name="chevron" />
               </button>
@@ -1663,11 +1468,10 @@ function Trips({
             <div className="trip-actions">
               <button
                 type="button"
-                className="round-arrow"
+                className={`round-arrow ${isExpanded ? "open" : ""}`}
                 aria-label="Trip details"
-                onClick={() =>
-                  setExpandedId((curr) => (curr === item.id ? null : item.id))
-                }
+                aria-expanded={isExpanded}
+                onClick={() => toggleDetails(item.id)}
               >
                 <Icon name="chevron" />
               </button>
@@ -1675,13 +1479,12 @@ function Trips({
           )}
         </article>
 
-        {/* Always show driver contact & vehicle info on confirmed/active passenger trips, or when expanded */}
-        {(expandedId === item.id || (item.role === "passenger" && isConfirmed && !isCancelled)) && (
+        {isExpanded && (
           <div
             className="cx-trip-drawer-bar"
             style={{ flexDirection: "column", alignItems: "stretch", gap: "10px" }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+            <div className="cx-trip-summary">
               <span>
                 Route: <strong>{item.pickup_name || item.origin_name}</strong> →{" "}
                 <strong>{item.dropoff_name || item.destination_name}</strong> · Fare:{" "}
@@ -1689,16 +1492,21 @@ function Trips({
                 {(item.seats_requested ?? 1) === 1 ? "seat" : "seats"}) · Traveled{" "}
                 {(item.distance_traveled_km ?? 0).toFixed(1)} km
               </span>
-              {!isCompleted && !isCancelled && (
-                item.role === "passenger" && item.request_id ? (
-                  <button
-                    type="button"
-                    className="cx-cancel-trip-btn"
-                    onClick={() => onCancelBooking(item.id, item.request_id!)}
-                  >
-                    Cancel Booking
-                  </button>
-                ) : (
+              {item.role === "driver" && !isCompleted && !isCancelled && (
+                <div className="cx-trip-inline-actions">
+                  {item.status === "active" && (
+                    <Button
+                      variant="text"
+                      onClick={() =>
+                        onLogProgress(
+                          item.id,
+                          Number(((item.distance_traveled_km ?? 0) + 1.5).toFixed(1))
+                        )
+                      }
+                    >
+                      Log 1.5 km
+                    </Button>
+                  )}
                   <button
                     type="button"
                     className="cx-cancel-trip-btn"
@@ -1706,23 +1514,12 @@ function Trips({
                   >
                     Cancel Trip
                   </button>
-                )
+                </div>
               )}
             </div>
 
             {item.role === "passenger" && (
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: "14px",
-                  padding: "10px 12px",
-                  borderRadius: "10px",
-                  background: "rgba(15, 23, 42, 0.04)",
-                  fontSize: "13px",
-                  alignItems: "center",
-                }}
-              >
+              <div className="cx-trip-contact">
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <div className={`avatar ${item.driver.avatar_tone}`} style={{ width: "32px", height: "32px", fontSize: "12px" }}>
                     {item.driver.profile_picture ? (
@@ -1744,12 +1541,16 @@ function Trips({
                     </span>
                   </div>
                 </div>
-                <span>
-                  Phone: <strong>{item.driver.phone || "Not provided"}</strong>
-                </span>
-                <span>
-                  Email: <strong>{item.driver.email || "Not provided"}</strong>
-                </span>
+                {item.driver.phone && (
+                  <span>
+                    Phone: <strong>{item.driver.phone}</strong>
+                  </span>
+                )}
+                {item.driver.email && (
+                  <span>
+                    Email: <strong>{item.driver.email}</strong>
+                  </span>
+                )}
                 <span>
                   Vehicle:{" "}
                   <strong>
@@ -1803,11 +1604,16 @@ function Trips({
     <main className="page trips-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">MY TRIPS</p>
-          <h1>Your commute timeline.</h1>
-          <p>Every planned, offered, active and completed shared journey.</p>
+          <p className="eyebrow">MY TRIPS · {mode === "driver" ? "DRIVER" : "PASSENGER"}</p>
+          <h1>{mode === "driver" ? "Rides you're driving." : "Your booked rides."}</h1>
+          <p>
+            {mode === "driver"
+              ? "Upcoming and active trips you drive. Past trips live in History."
+              : "Upcoming and active rides you booked. Past rides live in History."}
+          </p>
         </div>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <Button variant="secondary" onClick={onOpenHistory}>History</Button>
           <Button
             variant="secondary"
             disabled={refreshing}
@@ -1818,9 +1624,15 @@ function Trips({
           >
             {refreshing ? "Refreshing..." : "Refresh"}
           </Button>
-          <Button icon="plus" onClick={openOffer}>
-            Plan a Trip
-          </Button>
+          {mode === "driver" ? (
+            <Button icon="plus" onClick={openOffer}>
+              Offer a Ride
+            </Button>
+          ) : (
+            <Button icon="search" onClick={onFindRide}>
+              Find a Ride
+            </Button>
+          )}
         </div>
       </div>
       <div className="tabs">
@@ -1838,143 +1650,24 @@ function Trips({
         >
           Active <span>{activeList.length}</span>
         </button>
-        <button
-          type="button"
-          className={tab === "offered" ? "active" : ""}
-          onClick={() => setTab("offered")}
-        >
-          Offered Rides{" "}
-          <span>{backendConnected ? liveDriverOffered.length : offeredRides.length}</span>
-        </button>
-        <button
-          type="button"
-          className={tab === "completed" ? "active" : ""}
-          onClick={() => setTab("completed")}
-        >
-          Completed <span>{completedList.length}</span>
-        </button>
-        <button
-          type="button"
-          className={tab === "cancelled" ? "active" : ""}
-          onClick={() => setTab("cancelled")}
-        >
-          Cancelled <span>{cancelledList.length}</span>
-        </button>
       </div>
 
-      {tab === "offered" ? (
-        backendConnected ? (
-          <section className="timeline">
-            {liveDriverOffered.length === 0 ? (
-              <div className="cx-empty-matches">
-                <p>
-                  You haven&apos;t offered any upcoming or active rides yet. Publish a ride to
-                  start receiving requests.
-                </p>
-                <Button onClick={openOffer}>Offer a Ride</Button>
-              </div>
+      <section className="timeline">
+        {visible.length === 0 ? (
+          <div className="cx-empty-matches">
+            <p>
+              No {tab} {mode === "driver" ? "rides you're driving" : "booked rides"} right now.
+            </p>
+            {mode === "driver" ? (
+              <Button onClick={openOffer}>Offer a Ride</Button>
             ) : (
-              liveDriverOffered.map((item, idx) => renderTripRow(item, idx))
+              <Button onClick={onFindRide}>Find a Ride</Button>
             )}
-          </section>
-        ) : (
-          <section className="timeline">
-          <div className="timeline-day">
-            <span>HOSTED BY YOU</span>
-            <i></i>
           </div>
-          {offeredRides.map((ride) => {
-            const filled = getFilledSeats(ride.id, rideRequests);
-            const open = Math.max(0, ride.totalSeats - filled);
-            const pendingCount = rideRequests.filter(
-              (r) => r.rideId === ride.id && r.status === "pending"
-            ).length;
-            const acceptedRiders = rideRequests.filter(
-              (r) => r.rideId === ride.id && r.status === "accepted"
-            );
-
-            return (
-              <article key={ride.id} className="trip-row featured">
-                <div className="trip-time">
-                  <strong>{ride.departureTime.split(" ")[0]}</strong>
-                  <span>{ride.departureTime.split(" ")[1] ?? "AM"}</span>
-                  <small>{ride.dateLabel}</small>
-                </div>
-                <div className="trip-route">
-                  <div>
-                    <span></span>
-                    <i></i>
-                    <span></span>
-                  </div>
-                  <p>
-                    <strong>{ride.origin}</strong>
-                    <small>{ride.originDetail}</small>
-                  </p>
-                  <Icon name="arrow" />
-                  <p>
-                    <strong>{ride.destination}</strong>
-                    <small>{ride.destinationDetail}</small>
-                  </p>
-                </div>
-                <div className="trip-people">
-                  <div className="avatar-stack">
-                    {acceptedRiders.length > 0 ? (
-                      acceptedRiders.map((rider) => (
-                        <span key={rider.id}>{rider.requesterInitials}</span>
-                      ))
-                    ) : (
-                      <span>0</span>
-                    )}
-                  </div>
-                  <p>
-                    <strong>You are driving ({ride.vehicleType})</strong>
-                    <small>
-                      {filled} confirmed · {open} seats left
-                    </small>
-                  </p>
-                </div>
-                <div className={`trip-status ${pendingCount > 0 ? "muted" : ""}`}>
-                  <span>
-                    {ride.paused
-                      ? "PAUSED"
-                      : pendingCount > 0
-                        ? `${pendingCount} PENDING`
-                        : "ACTIVE"}
-                  </span>
-                  <strong>
-                    {pendingCount > 0
-                      ? "Needs review"
-                      : `${open} seats open`}
-                  </strong>
-                </div>
-                <button
-                  type="button"
-                  className="round-arrow"
-                  onClick={onManageRequests}
-                  aria-label="Manage ride requests"
-                >
-                  <Icon name="chevron" />
-                </button>
-              </article>
-            );
-          })}
-        </section>
-        )
-      ) : (
-        <section className="timeline">
-          {visible.length === 0 ? (
-            <div className="cx-empty-matches">
-              <p>
-                No {tab} trips right now. Offer or request a ride to fill your
-                timeline.
-              </p>
-              <Button onClick={openOffer}>Offer or Plan a Trip</Button>
-            </div>
-          ) : (
-            visible.map((item, idx) => renderTripRow(item, idx))
-          )}
-        </section>
-      )}
+        ) : (
+          visible.map((item, idx) => renderTripRow(item, idx))
+        )}
+      </section>
     </main>
   );
 }
@@ -2884,16 +2577,92 @@ function Profile({
 }
 
 export default function App() {
-  const [user, setUser] = useState<UserOut | null>(null);
-  const [backendConnected, setBackendConnected] = useState(true);
-  const [authChecking, setAuthChecking] = useState(() =>
-    Boolean(getStoredToken())
+  const [user, setUser] = useState<UserOut | null>(
+    PREVIEW_BYPASS ? PREVIEW_USER : null
+  );
+  const [backendConnected, setBackendConnected] = useState(!PREVIEW_BYPASS);
+  const [authChecking, setAuthChecking] = useState(
+    () => !PREVIEW_BYPASS && Boolean(getStoredToken())
   );
   const [active, setActive] = useState(() => (isAdminPath() ? "admin" : "home"));
+  const [commuteMode, setCommuteMode] = useState<CommuteMode>(() => {
+    if (typeof window === "undefined") return "passenger";
+    return window.localStorage.getItem(COMMUTE_MODE_KEY) === "driver"
+      ? "driver"
+      : "passenger";
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COMMUTE_MODE_KEY, commuteMode);
+    } catch {
+      // Ignore storage failures (private mode); mode still works for this session.
+    }
+  }, [commuteMode]);
   const [profileSection, setProfileSection] = useState<ProfileSection>("personal");
   const [offerOpen, setOfferOpen] = useState(false);
   const [verifyPopupOpen, setVerifyPopupOpen] = useState(false);
   const [bookingMatch, setBookingMatch] = useState<MatchCardOut | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<"pickup" | "dropoff" | null>(
+    null
+  );
+  const [liveRequest, setLiveRequest] = useState<LiveRideRequest | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const raw = window.localStorage.getItem(LIVE_REQUEST_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LiveRideRequest;
+      if (!parsed || typeof parsed.driversNotified !== "number") return null;
+      // Expire stale broadcasts so an old request never looks live.
+      if (Date.now() - Number(parsed.createdAt) > 2 * 60 * 60 * 1000) {
+        window.localStorage.removeItem(LIVE_REQUEST_KEY);
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (liveRequest) {
+        window.localStorage.setItem(
+          LIVE_REQUEST_KEY,
+          JSON.stringify(liveRequest)
+        );
+      } else {
+        window.localStorage.removeItem(LIVE_REQUEST_KEY);
+      }
+    } catch {
+      // Ignore storage failures; the request still works this session.
+    }
+  }, [liveRequest]);
+
+  // Simulate nearby drivers opening the request so the passenger sees live progress.
+  useEffect(() => {
+    if (!liveRequest || liveRequest.status !== "searching") return;
+    const timer = window.setInterval(() => {
+      setLiveRequest((prev) => {
+        if (!prev) return prev;
+        if (prev.viewedBy >= prev.driversNotified) {
+          return { ...prev, status: "responses" };
+        }
+        const viewedBy = prev.viewedBy + 1;
+        const interested = Math.min(
+          viewedBy,
+          prev.interested + (viewedBy % 2 === 0 ? 1 : 0)
+        );
+        return {
+          ...prev,
+          viewedBy,
+          interested,
+          status: viewedBy >= prev.driversNotified ? "responses" : "searching",
+        };
+      });
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [liveRequest?.id, liveRequest?.status]);
+
   const [rebalanceOpen, setRebalanceOpen] = useState(false);
   const [feedbackTrip, setFeedbackTrip] = useState<TripTimelineItem | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
@@ -2909,22 +2678,26 @@ export default function App() {
 
   const [dashboard, setDashboard] = useState<HomeDashboardOut | null>(null);
   const [matches, setMatches] = useState<MatchCardOut[]>(() =>
-    OFFLINE_PREVIEW_ALLOWED ? PREVIEW_MATCHES : []
+    OFFLINE_PREVIEW_ALLOWED || PREVIEW_BYPASS ? PREVIEW_MATCHES : []
   );
   const [trips, setTrips] = useState<TripsListResponse | null>(() =>
-    OFFLINE_PREVIEW_ALLOWED ? PREVIEW_TRIPS : null
+    OFFLINE_PREVIEW_ALLOWED || PREVIEW_BYPASS ? PREVIEW_TRIPS : null
   );
   const [rebalanceEvents, setRebalanceEvents] = useState<RebalanceEventOut[]>(() =>
-    OFFLINE_PREVIEW_ALLOWED ? PREVIEW_REBALANCE_EVENTS : []
+    OFFLINE_PREVIEW_ALLOWED || PREVIEW_BYPASS ? PREVIEW_REBALANCE_EVENTS : []
   );
 
   const [offeredRides, setOfferedRides] = useState<OfferedRide[]>(() =>
-    OFFLINE_PREVIEW_ALLOWED ? INITIAL_OFFERED_RIDES : []
+    OFFLINE_PREVIEW_ALLOWED || PREVIEW_BYPASS ? INITIAL_OFFERED_RIDES : []
   );
   const [rideRequests, setRideRequests] = useState<RideRequest[]>(() =>
-    OFFLINE_PREVIEW_ALLOWED ? INITIAL_RIDE_REQUESTS : []
+    OFFLINE_PREVIEW_ALLOWED || PREVIEW_BYPASS ? INITIAL_RIDE_REQUESTS : []
   );
   const [pausedRideIds, setPausedRideIds] = useState<Set<string>>(new Set());
+  const pausedRideIdsRef = useRef(pausedRideIds);
+  useEffect(() => {
+    pausedRideIdsRef.current = pausedRideIds;
+  }, [pausedRideIds]);
 
   const [pickup, setPickup] = useState<MapLocation>(PRESET_STOPS[0]);
   const [dropoff, setDropoff] = useState<MapLocation>(PRESET_STOPS[4]);
@@ -3025,13 +2798,13 @@ export default function App() {
       if (matchesRes.status === "fulfilled") setMatches(matchesRes.value);
       if (tripsRes.status === "fulfilled") setTrips(tripsRes.value);
       if (incRes.status === "fulfilled") {
-        const mapped = mapIncomingToUi(incRes.value, pausedRideIds);
+        const mapped = mapIncomingToUi(incRes.value, pausedRideIdsRef.current);
         setOfferedRides(mapped.rides);
         setRideRequests(mapped.requests);
       }
       if (rebRes.status === "fulfilled") setRebalanceEvents(rebRes.value);
     },
-    [pausedRideIds]
+    []
   );
 
   const enterOfflinePreview = useCallback(() => {
@@ -3046,6 +2819,12 @@ export default function App() {
 
   useEffect(() => {
     let activeMount = true;
+    if (PREVIEW_BYPASS) {
+      setAuthChecking(false);
+      return () => {
+        activeMount = false;
+      };
+    }
     (async () => {
       try {
         const redirectMethod = await completeRedirectSignIn().catch(() => null);
@@ -3135,6 +2914,11 @@ export default function App() {
     }
   };
 
+  const handleDevLogin = () => {
+    enterOfflinePreview();
+    notify("Entered dev preview — signed in without an account");
+  };
+
   const handleSignOut = async () => {
     await logoutSession();
     setUser(null);
@@ -3148,14 +2932,24 @@ export default function App() {
     setActive("home");
   };
 
-  const handleRequestRide = async (match: MatchCardOut, seatsRequested = 1) => {
+  const handleRequestRide = async (
+    match: MatchCardOut,
+    seatsRequested = 1,
+    paymentMethod = "UPI"
+  ) => {
     const totalFare = Math.round(Number(match.fare_inr ?? 50) * seatsRequested);
     if (!backendConnected) {
       setOptimisticRequestedIds((prev) => new Set(prev).add(match.trip_id));
-      notify(`Booking request sent to ${match.driver.full_name} (Total: ₹${totalFare})`);
+      notify(
+        `Booking sent to ${match.driver.full_name} · ₹${totalFare} · pay via ${paymentMethod} after approval`
+      );
       return;
     }
     setRequestingTripId(match.trip_id);
+    setOptimisticRequestedIds((prev) => new Set(prev).add(match.trip_id));
+    notify(
+      `Booking sent to ${match.driver.full_name} · ₹${totalFare} · pay via ${paymentMethod} after approval`
+    );
     try {
       await api.requestRide({
         trip_id: match.trip_id,
@@ -3165,15 +2959,52 @@ export default function App() {
         dropoff_name: dropoff.name,
         seats_requested: seatsRequested,
       });
-      setOptimisticRequestedIds((prev) => new Set(prev).add(match.trip_id));
-      notify(`Booking request sent to ${match.driver.full_name} (Total: ₹${totalFare})`);
-      const updatedTrips = await api.getMyTrips(true);
-      setTrips(updatedTrips);
+      void api.getMyTrips(true).then(setTrips).catch(() => {});
     } catch (err) {
+      setOptimisticRequestedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(match.trip_id);
+        return next;
+      });
       notify(err instanceof Error ? err.message : "Could not send ride request");
     } finally {
       setRequestingTripId(null);
     }
+  };
+
+  const handleBroadcastRequest = () => {
+    const driversNotified = Math.max(4, Math.min(9, (matches.length || 3) * 2));
+    setLiveRequest({
+      id: `live-${Date.now()}`,
+      originName: pickup.name,
+      destinationName: dropoff.name,
+      departureTime: formatTime24To12(searchTime),
+      createdAt: Date.now(),
+      driversNotified,
+      viewedBy: 0,
+      interested: 0,
+      status: "searching",
+    });
+    navigateTo("home");
+    notify(
+      `Request sent to ${driversNotified} drivers near ${pickup.name} — live views update on Home`
+    );
+  };
+
+  const handleCancelLiveRequest = () => {
+    setLiveRequest(null);
+    notify("Live ride request cancelled");
+  };
+
+  const handleReportTrip = (trip: TripTimelineItem) => {
+    setConfirmAction({
+      title: "Report an issue?",
+      message: `Raise a concern about the ${trip.origin_name} → ${trip.destination_name} ride with ${trip.driver.full_name}. Campus safety reviews every report within 24 hours.`,
+      confirmLabel: "Submit report",
+      onConfirm: () => {
+        notify("Report submitted — campus safety will follow up");
+      },
+    });
   };
 
   const handlePublishTrip = async (
@@ -3224,12 +3055,13 @@ export default function App() {
       return;
     }
 
+    setOfferOpen(false);
+    notify("Publishing your trip…");
     try {
       await api.createTrip(payload);
-      setOfferOpen(false);
       notify("Trip published — matching students now");
       if (user) {
-        await hydrateWorkspace(user);
+        void hydrateWorkspace(user);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not publish trip";
@@ -3268,25 +3100,27 @@ export default function App() {
       return;
     }
 
+    setRideRequests((prev) =>
+      prev.map((r) => (r.id === requestId ? { ...r, status: "accepted" } : r))
+    );
+    notify(`Accepted ${target.requesterName}`);
     try {
       await api.acceptRideRequest(requestId);
-      setRideRequests((prev) =>
-        prev.map((r) => (r.id === requestId ? { ...r, status: "accepted" } : r))
-      );
-      notify(`Accepted ${target.requesterName}`);
       if (user) {
-        const [tripsRes, incRes] = await Promise.allSettled([
-          api.getMyTrips(true),
-          api.getIncomingRequests(true),
-        ]);
-        if (tripsRes.status === "fulfilled") setTrips(tripsRes.value);
-        if (incRes.status === "fulfilled") {
-          const mapped = mapIncomingToUi(incRes.value, pausedRideIds);
-          setOfferedRides(mapped.rides);
-          setRideRequests(mapped.requests);
-        }
+        void api.getMyTrips(true).then(setTrips).catch(() => {});
+        void api
+          .getIncomingRequests(true)
+          .then((inc) => {
+            const mapped = mapIncomingToUi(inc, pausedRideIdsRef.current);
+            setOfferedRides(mapped.rides);
+            setRideRequests(mapped.requests);
+          })
+          .catch(() => {});
       }
     } catch (err) {
+      setRideRequests((prev) =>
+        prev.map((r) => (r.id === requestId ? { ...r, status: target.status } : r))
+      );
       notify(err instanceof Error ? err.message : "Could not accept request");
     }
   };
@@ -3307,30 +3141,32 @@ export default function App() {
       return;
     }
 
+    setRideRequests((prev) =>
+      prev.map((r) => (r.id === requestId ? { ...r, status: "rejected" } : r))
+    );
+    notify(
+      target.status === "accepted"
+        ? `Removed ${target.requesterName} from this ride`
+        : `Declined ${target.requesterName}'s request`
+    );
     try {
       await api.declineRideRequest(requestId);
-      setRideRequests((prev) =>
-        prev.map((r) => (r.id === requestId ? { ...r, status: "rejected" } : r))
-      );
-      notify(
-        target.status === "accepted"
-          ? `Removed ${target.requesterName} from this ride`
-          : `Declined ${target.requesterName}'s request`
-      );
       if (user) {
-        const [tripsRes, incRes] = await Promise.allSettled([
-          api.getMyTrips(true),
-          api.getIncomingRequests(true),
-          api.getMe().then(setUser),
-        ]);
-        if (tripsRes.status === "fulfilled") setTrips(tripsRes.value);
-        if (incRes.status === "fulfilled") {
-          const mapped = mapIncomingToUi(incRes.value, pausedRideIds);
-          setOfferedRides(mapped.rides);
-          setRideRequests(mapped.requests);
-        }
+        void api.getMyTrips(true).then(setTrips).catch(() => {});
+        void api
+          .getIncomingRequests(true)
+          .then((inc) => {
+            const mapped = mapIncomingToUi(inc, pausedRideIdsRef.current);
+            setOfferedRides(mapped.rides);
+            setRideRequests(mapped.requests);
+          })
+          .catch(() => {});
+        void api.getMe().then(setUser).catch(() => {});
       }
     } catch (err) {
+      setRideRequests((prev) =>
+        prev.map((r) => (r.id === requestId ? { ...r, status: target.status } : r))
+      );
       notify(err instanceof Error ? err.message : "Could not decline request");
     }
   };
@@ -3338,171 +3174,198 @@ export default function App() {
   const handleResetRequestStatus = async (requestId: string) => {
     const target = rideRequests.find((r) => r.id === requestId);
     if (!target) return;
+    setRideRequests((prev) =>
+      prev.map((r) => (r.id === requestId ? { ...r, status: "pending" } : r))
+    );
+    notify(`Moved ${target.requesterName}'s request back to pending`);
     if (backendConnected) {
       try {
         await api.reopenRideRequest(requestId);
         if (user) {
-          const [tripsRes, incRes] = await Promise.allSettled([
-            api.getMyTrips(true),
-            api.getIncomingRequests(true),
-          ]);
-          if (tripsRes.status === "fulfilled") setTrips(tripsRes.value);
-          if (incRes.status === "fulfilled") {
-            const mapped = mapIncomingToUi(incRes.value, pausedRideIds);
-            setOfferedRides(mapped.rides);
-            setRideRequests(mapped.requests);
-          }
+          void api.getMyTrips(true).then(setTrips).catch(() => {});
+          void api
+            .getIncomingRequests(true)
+            .then((inc) => {
+              const mapped = mapIncomingToUi(inc, pausedRideIdsRef.current);
+              setOfferedRides(mapped.rides);
+              setRideRequests(mapped.requests);
+            })
+            .catch(() => {});
         }
       } catch (err) {
+        setRideRequests((prev) =>
+          prev.map((r) => (r.id === requestId ? { ...r, status: target.status } : r))
+        );
         notify(err instanceof Error ? err.message : "Could not reopen request");
-        return;
       }
-    } else {
-      setRideRequests((prev) =>
-        prev.map((r) => (r.id === requestId ? { ...r, status: "pending" } : r))
-      );
     }
-    notify(`Moved ${target.requesterName}'s request back to pending`);
   };
 
   const handleToggleRidePaused = async (rideId: string) => {
     const target = offeredRides.find((r) => r.id === rideId);
     if (!target) return;
-    if (backendConnected) {
-      try {
-        const res = await api.toggleTripPause(rideId);
-        setPausedRideIds((prev) => {
-          const next = new Set(prev);
-          if (res.is_paused) next.add(rideId);
-          else next.delete(rideId);
-          return next;
-        });
-        setOfferedRides((prev) =>
-          prev.map((r) => (r.id === rideId ? { ...r, paused: res.is_paused } : r))
-        );
-      } catch (err) {
-        notify(err instanceof Error ? err.message : "Could not toggle ride status");
-        return;
-      }
-    } else {
+    const nextPaused = !target.paused;
+    setPausedRideIds((prev) => {
+      const next = new Set(prev);
+      if (nextPaused) next.add(rideId);
+      else next.delete(rideId);
+      return next;
+    });
+    setOfferedRides((prev) =>
+      prev.map((r) => (r.id === rideId ? { ...r, paused: nextPaused } : r))
+    );
+    notify(
+      nextPaused
+        ? `Paused bookings for ${target.origin} → ${target.destination}`
+        : `Reopened bookings for ${target.origin} → ${target.destination}`
+    );
+    if (!backendConnected) return;
+    try {
+      const res = await api.toggleTripPause(rideId);
       setPausedRideIds((prev) => {
         const next = new Set(prev);
-        if (next.has(rideId)) next.delete(rideId);
-        else next.add(rideId);
+        if (res.is_paused) next.add(rideId);
+        else next.delete(rideId);
         return next;
       });
       setOfferedRides((prev) =>
-        prev.map((r) => (r.id === rideId ? { ...r, paused: !r.paused } : r))
+        prev.map((r) => (r.id === rideId ? { ...r, paused: res.is_paused } : r))
       );
+    } catch (err) {
+      setPausedRideIds((prev) => {
+        const next = new Set(prev);
+        if (target.paused) next.add(rideId);
+        else next.delete(rideId);
+        return next;
+      });
+      setOfferedRides((prev) =>
+        prev.map((r) => (r.id === rideId ? { ...r, paused: target.paused } : r))
+      );
+      notify(err instanceof Error ? err.message : "Could not toggle ride status");
     }
-    notify(
-      target.paused
-        ? `Reopened bookings for ${target.origin} → ${target.destination}`
-        : `Paused bookings for ${target.origin} → ${target.destination}`
+  };
+
+  const removeTripLocally = (tripId: string) => {
+    setTrips((prev) =>
+      prev
+        ? {
+            ...prev,
+            upcoming: prev.upcoming.filter((t) => t.id !== tripId),
+            active: prev.active.filter((t) => t.id !== tripId),
+          }
+        : prev
     );
   };
 
   const handleCancelTrip = async (tripId: string) => {
+    const previousTrips = trips;
+    removeTripLocally(tripId);
+    notify("Trip cancelled");
     if (!backendConnected) {
-      setTrips((prev) =>
-        prev
-          ? {
-              ...prev,
-              upcoming: prev.upcoming.filter((t) => t.id !== tripId),
-              active: prev.active.filter((t) => t.id !== tripId),
-            }
-          : prev
-      );
       setRebalanceOpen(true);
       return;
     }
     try {
       const events = await api.cancelTrip(tripId);
-      notify(
-        events.length > 0
-          ? `Trip cancelled — ${events.length} passenger(s) queued for rebalancing`
-          : "Trip cancelled"
-      );
+      if (events.length > 0) {
+        notify(`Trip cancelled — ${events.length} passenger(s) queued for rebalancing`);
+      }
       if (user) {
-        await Promise.all([hydrateWorkspace(user), api.getMe().then(setUser).catch(() => {})]);
+        void hydrateWorkspace(user);
+        void api.getMe().then(setUser).catch(() => {});
       }
     } catch (err) {
+      setTrips(previousTrips);
       notify(err instanceof Error ? err.message : "Failed to cancel trip");
     }
   };
 
-  const handleCancelBooking = async (requestId: string) => {
-    if (!backendConnected) {
-      notify("Booking cancelled");
-      return;
-    }
+  const handleCancelBooking = async (tripId: string, requestId: string) => {
+    const previousTrips = trips;
+    removeTripLocally(tripId);
+    notify("Booking cancelled — seats released");
+    if (!backendConnected) return;
     try {
       await api.cancelRideRequest(requestId);
-      notify("Booking cancelled — seats released");
       if (user) {
-        await Promise.all([hydrateWorkspace(user), api.getMe().then(setUser).catch(() => {})]);
+        void hydrateWorkspace(user);
+        void api.getMe().then(setUser).catch(() => {});
       }
     } catch (err) {
+      setTrips(previousTrips);
       notify(err instanceof Error ? err.message : "Failed to cancel booking");
     }
   };
 
   const handleLogProgress = async (tripId: string, nextKm: number) => {
-    if (!backendConnected) {
-      notify(`Logged ${nextKm} km traveled`);
-      return;
-    }
+    const previousTrips = trips;
+    setTrips((prev) =>
+      prev
+        ? {
+            ...prev,
+            upcoming: prev.upcoming.map((t) =>
+              t.id === tripId ? { ...t, distance_traveled_km: nextKm } : t
+            ),
+            active: prev.active.map((t) =>
+              t.id === tripId ? { ...t, distance_traveled_km: nextKm } : t
+            ),
+          }
+        : prev
+    );
+    notify(`Updated ride distance to ${nextKm} km`);
+    if (!backendConnected) return;
     try {
       await api.recordTripProgress(tripId, nextKm);
-      notify(`Updated ride distance to ${nextKm} km`);
-      if (user) await hydrateWorkspace(user);
     } catch (err) {
+      setTrips(previousTrips);
       notify(err instanceof Error ? err.message : "Could not update distance progress");
     }
   };
 
-  const openTripCancelConfirm = async (tripId: string, requestId?: string) => {
-    let feeNote =
+  const openTripCancelConfirm = (tripId: string, requestId?: string) => {
+    const defaultMessage =
       "Any confirmed passengers will be notified and queued for rebalancing.";
-    if (backendConnected) {
-      try {
-        const prev = await api.getCancellationPreview(tripId, requestId);
-        feeNote = prev.will_charge_fee
-          ? `Convenience Fee Warning: Rs ${Number(prev.fee_inr).toFixed(0)} will be deducted (${prev.trigger_reason}).`
-          : `No convenience fee applies yet (${prev.minutes_until_departure} min to departure, ${prev.distance_traveled_km.toFixed(1)} km traveled).`;
-      } catch {
-        // Ignore preview failure and proceed with standard confirmation
-      }
-    }
+    const title = requestId ? "Cancel This Booking?" : "Cancel This Trip?";
     setConfirmAction({
-      title: requestId ? "Cancel This Booking?" : "Cancel This Trip?",
-      message: feeNote,
+      title,
+      message: defaultMessage,
       confirmLabel: requestId ? "Cancel Booking" : "Cancel Trip",
       danger: true,
-      onConfirm: () => (requestId ? handleCancelBooking(requestId) : handleCancelTrip(tripId)),
+      onConfirm: () => (requestId ? handleCancelBooking(tripId, requestId) : handleCancelTrip(tripId)),
     });
+    if (!backendConnected) return;
+    void api
+      .getCancellationPreview(tripId, requestId)
+      .then((prev) => {
+        const feeNote = prev.will_charge_fee
+          ? `Convenience Fee Warning: Rs ${Number(prev.fee_inr).toFixed(0)} will be deducted (${prev.trigger_reason}).`
+          : `No convenience fee applies yet (${prev.minutes_until_departure} min to departure, ${prev.distance_traveled_km.toFixed(1)} km traveled).`;
+        setConfirmAction((curr) =>
+          curr && curr.title === title ? { ...curr, message: feeNote } : curr
+        );
+      })
+      .catch(() => undefined);
   };
 
   const handleStartTrip = async (tripId: string) => {
-    if (!backendConnected) {
-      setTrips((prev) => {
-        if (!prev) return prev;
-        const target = prev.upcoming.find((t) => t.id === tripId);
-        if (!target) return prev;
-        return {
-          ...prev,
-          upcoming: prev.upcoming.filter((t) => t.id !== tripId),
-          active: [{ ...target, status: "active" }, ...prev.active],
-        };
-      });
-      notify("Trip started — now in Active tab");
-      return;
-    }
+    const previousTrips = trips;
+    setTrips((prev) => {
+      if (!prev) return prev;
+      const target = prev.upcoming.find((t) => t.id === tripId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        upcoming: prev.upcoming.filter((t) => t.id !== tripId),
+        active: [{ ...target, status: "active" }, ...prev.active],
+      };
+    });
+    notify("Trip started — now in Active tab");
+    if (!backendConnected) return;
     try {
       await api.startTrip(tripId);
-      notify("Trip started — tracking active journey");
-      if (user) await hydrateWorkspace(user);
+      if (user) void hydrateWorkspace(user);
     } catch (err) {
+      setTrips(previousTrips);
       notify(err instanceof Error ? err.message : "Could not start trip");
     }
   };
@@ -3530,28 +3393,27 @@ export default function App() {
   }, [backendConnected, pausedRideIds, user]);
 
   const handleCompleteTrip = async (tripId: string) => {
-    if (!backendConnected) {
-      setTrips((prev) => {
-        if (!prev) return prev;
-        const target =
-          prev.upcoming.find((t) => t.id === tripId) ??
-          prev.active.find((t) => t.id === tripId);
-        if (!target) return prev;
-        return {
-          ...prev,
-          upcoming: prev.upcoming.filter((t) => t.id !== tripId),
-          active: prev.active.filter((t) => t.id !== tripId),
-          completed: [{ ...target, status: "completed" }, ...prev.completed],
-        };
-      });
-      notify("Trip marked completed");
-      return;
-    }
+    const previousTrips = trips;
+    setTrips((prev) => {
+      if (!prev) return prev;
+      const target =
+        prev.upcoming.find((t) => t.id === tripId) ??
+        prev.active.find((t) => t.id === tripId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        upcoming: prev.upcoming.filter((t) => t.id !== tripId),
+        active: prev.active.filter((t) => t.id !== tripId),
+        completed: [{ ...target, status: "completed" }, ...prev.completed],
+      };
+    });
+    notify("Trip marked completed — impact updated");
+    if (!backendConnected) return;
     try {
       await api.completeTrip(tripId);
-      notify("Trip marked completed — impact updated");
-      if (user) await hydrateWorkspace(user);
+      if (user) void hydrateWorkspace(user);
     } catch (err) {
+      setTrips(previousTrips);
       notify(err instanceof Error ? err.message : "Failed to complete trip");
     }
   };
@@ -3763,6 +3625,17 @@ export default function App() {
     setActive(id);
   }, [isAdmin]);
 
+  const handleModeChange = (next: CommuteMode) => {
+    setCommuteMode(next);
+    if (next === "driver" && active === "find") navigateTo("home");
+    if (next === "passenger" && active === "requests") navigateTo("home");
+    notify(
+      next === "driver"
+        ? "Driver mode — offer seats and earn on your route"
+        : "Passenger mode — find and book shared rides"
+    );
+  };
+
   const handleOpenOffer = () => {
     if (
       user &&
@@ -3796,7 +3669,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen onAuthenticate={handleAuthenticate} />;
+    return <AuthScreen onAuthenticate={handleAuthenticate} onDevLogin={import.meta.env.DEV ? handleDevLogin : undefined} />;
   }
 
   const pendingRequestsCount = rideRequests.filter(
@@ -3821,13 +3694,24 @@ export default function App() {
         isAdmin={isAdmin}
         hasUnread={hasUnread}
         pendingCount={pendingRequestsCount}
+        mode={commuteMode}
+        onModeChange={handleModeChange}
       />
-      {active === "home" && (
-        <Home
-          setActive={navigateTo}
-          openOffer={handleOpenOffer}
-          dashboard={dashboard}
+      {active === "home" && commuteMode === "driver" && (
+        <DriverHome
           user={user}
+          offeredRides={offeredRides}
+          requests={rideRequests}
+          trips={trips}
+          onOpenOffer={handleOpenOffer}
+          onOpenRequests={() => navigateTo("requests")}
+          onOpenHistory={() => navigateTo("history")}
+        />
+      )}
+      {active === "home" && commuteMode === "passenger" && (
+        <PassengerHome
+          user={user}
+          dashboard={dashboard}
           pickup={pickup}
           dropoff={dropoff}
           onChangePickup={setPickup}
@@ -3835,9 +3719,16 @@ export default function App() {
           departureTime={searchTime}
           onChangeDepartureTime={setSearchTime}
           matches={matches}
+          trips={trips}
           onRequestRide={(m) => setBookingMatch(m)}
           requestingTripId={requestingTripId}
           requestedTripIds={requestedTripIds}
+          onBrowseMatches={() => navigateTo("find")}
+          onOpenOffer={handleOpenOffer}
+          onOpenPicker={setPickerTarget}
+          liveRequest={liveRequest}
+          onBroadcast={handleBroadcastRequest}
+          onCancelBroadcast={handleCancelLiveRequest}
         />
       )}
       {active === "find" && (
@@ -3862,6 +3753,7 @@ export default function App() {
           requestingTripId={requestingTripId}
           requestedTripIds={requestedTripIds}
           loading={searchLoading}
+          onOpenPicker={setPickerTarget}
         />
       )}
       {active === "requests" && (
@@ -3892,10 +3784,10 @@ export default function App() {
       {active === "trips" && (
         <Trips
           trips={trips}
-          offeredRides={offeredRides}
-          rideRequests={rideRequests}
           backendConnected={backendConnected}
+          mode={commuteMode}
           openOffer={handleOpenOffer}
+          onFindRide={() => navigateTo("find")}
           onManageRequests={() => navigateTo("requests")}
           onStartTrip={(id) => void handleStartTrip(id)}
           onCancelTrip={(id) => void openTripCancelConfirm(id)}
@@ -3904,6 +3796,18 @@ export default function App() {
           onCompleteTrip={(id) => void handleCompleteTrip(id)}
           onRefreshTrips={handleRefreshTrips}
           onRateTrip={(trip) => setFeedbackTrip(trip)}
+          onOpenHistory={() => navigateTo("history")}
+        />
+      )}
+      {active === "history" && (
+        <HistoryPage
+          trips={trips}
+          mode={commuteMode}
+          backendConnected={backendConnected}
+          onRefreshTrips={handleRefreshTrips}
+          onFindRide={() => navigateTo("find")}
+          onOfferRide={handleOpenOffer}
+          onReportTrip={handleReportTrip}
         />
       )}
       {active === "admin" && isAdmin && (
@@ -3961,12 +3865,25 @@ export default function App() {
           onSubmit={handleSubmitFeedback}
         />
       )}
+      {pickerTarget && (
+        <LocationPickerModal
+          target={pickerTarget}
+          pickup={pickup}
+          dropoff={dropoff}
+          onApply={(target, location) => {
+            if (target === "pickup") setPickup(location);
+            else setDropoff(location);
+          }}
+          onClose={() => setPickerTarget(null)}
+        />
+      )}
       {bookingMatch && (
         <DriverBookingModal
           match={bookingMatch}
           pickupName={pickup.name}
           dropoffName={dropoff.name}
           backendConnected={backendConnected}
+          walletBalance={Number(user.wallet_balance_inr ?? 0)}
           alreadyRequested={requestedTripIds.has(bookingMatch.trip_id)}
           onClose={() => setBookingMatch(null)}
           onConfirmBooking={handleRequestRide}

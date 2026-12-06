@@ -9,7 +9,11 @@ import {
 
 interface AuthScreenProps {
   onAuthenticate: (method: "google" | "phone", identifier?: string) => Promise<void> | void;
+  /** Dev-only escape hatch. Undefined in production builds. */
+  onDevLogin?: () => void;
 }
+
+const DEV_UNLOCK_CLICKS = 8;
 
 function GoogleMark() {
   return (
@@ -315,7 +319,9 @@ function DynamicCommuteScene() {
   );
 }
 
-export default function AuthScreen({ onAuthenticate }: AuthScreenProps) {
+export default function AuthScreen({ onAuthenticate, onDevLogin }: AuthScreenProps) {
+  const [logoClicks, setLogoClicks] = useState(0);
+  const devUnlocked = logoClicks >= DEV_UNLOCK_CLICKS;
   const [phoneStep, setPhoneStep] = useState(false);
   const [otpStep, setOtpStep] = useState(false);
   const [phoneInput, setPhoneInput] = useState("");
@@ -323,6 +329,11 @@ export default function AuthScreen({ onAuthenticate }: AuthScreenProps) {
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [phoneError, setPhoneError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const handleLogoClick = () => {
+    if (!onDevLogin) return;
+    setLogoClicks((count) => Math.min(count + 1, DEV_UNLOCK_CLICKS));
+  };
 
   const handleGoogleSignIn = async () => {
     setPhoneError("");
@@ -390,7 +401,12 @@ export default function AuthScreen({ onAuthenticate }: AuthScreenProps) {
       <div id="recaptcha-container" />
       {/* Top Brand Header */}
       <header className="auth-header">
-        <div className="logo" aria-label="CommuteX">
+        <button
+          type="button"
+          className="logo auth-logo-trigger"
+          onClick={handleLogoClick}
+          aria-label="CommuteX"
+        >
           <span className="logo-mark">
             <svg viewBox="0 0 32 32" aria-hidden="true">
               <path d="M7 8c4 0 4 5 8 5s4-5 8-5M7 24c4 0 4-5 8-5s4 5 8 5" />
@@ -401,7 +417,7 @@ export default function AuthScreen({ onAuthenticate }: AuthScreenProps) {
           <span>
             Commute<span>X</span>
           </span>
-        </div>
+        </button>
 
         <div className="auth-verified-pill">
           <ShieldIcon />
@@ -460,6 +476,18 @@ export default function AuthScreen({ onAuthenticate }: AuthScreenProps) {
                     <span>Continue with Phone Number</span>
                   </button>
                 </div>
+
+                {onDevLogin && devUnlocked && (
+                  <div className="auth-dev-panel">
+                    <div className="auth-dev-head">
+                      <span className="auth-dev-tag">DEV</span>
+                      <span>Local preview unlocked</span>
+                    </div>
+                    <button type="button" className="auth-btn auth-dev-btn" onClick={onDevLogin}>
+                      <span>Enter dev dashboard (skip sign-in)</span>
+                    </button>
+                  </div>
+                )}
 
                 {phoneError && <p className="auth-error">{phoneError}</p>}
 
