@@ -1,5 +1,17 @@
 export type RequestStatus = "pending" | "accepted" | "rejected";
 
+export interface LiveRideRequest {
+  id: string;
+  originName: string;
+  destinationName: string;
+  departureTime: string;
+  createdAt: number;
+  driversNotified: number;
+  viewedBy: number;
+  interested: number;
+  status: "searching" | "responses";
+}
+
 export type AvatarTone = "green" | "sand" | "blue";
 
 export interface OfferedRide {
@@ -47,7 +59,7 @@ export const INITIAL_OFFERED_RIDES: OfferedRide[] = [
     originDetail: "Near Neugal Café",
     destination: "RBU Campus",
     destinationDetail: "Main Gate",
-    dateLabel: "Today · 18 Mar",
+    dateLabel: "Today",
     departureTime: "08:00 AM",
     vehicleType: "Car",
     totalSeats: 3,
@@ -62,7 +74,7 @@ export const INITIAL_OFFERED_RIDES: OfferedRide[] = [
     originDetail: "North Gate",
     destination: "Palampur",
     destinationDetail: "Bus Stand",
-    dateLabel: "Wed · 20 Mar",
+    dateLabel: "Tomorrow",
     departureTime: "05:15 PM",
     vehicleType: "Car",
     totalSeats: 2,

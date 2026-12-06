@@ -183,6 +183,7 @@ interface CampusMapProps {
   interactive?: boolean;
   compact?: boolean;
   showFloatingMatch?: boolean;
+  selectMode?: "pickup" | "dropoff";
 }
 
 export default function CampusMap({
@@ -193,8 +194,11 @@ export default function CampusMap({
   interactive = true,
   compact = false,
   showFloatingMatch = false,
+  selectMode: lockedMode,
 }: CampusMapProps) {
-  const [selectMode, setSelectMode] = useState<"pickup" | "dropoff">("pickup");
+  const [mode, setMode] = useState<"pickup" | "dropoff">("pickup");
+  const selectMode = lockedMode ?? mode;
+  const setSelectMode = lockedMode ? () => undefined : setMode;
 
   const pickupIcon = useMemo(() => createPinIcon("pickup"), []);
   const dropoffIcon = useMemo(() => createPinIcon("dropoff"), []);
@@ -247,7 +251,7 @@ export default function CampusMap({
 
   return (
     <div className={`cx-map-wrap ${compact ? "compact" : ""} ${interactive ? "interactive" : ""}`}>
-      {interactive && (
+      {interactive && !compact && (
         <div className="cx-map-toolbar" role="group" aria-label="Map location selector">
           <div className="cx-mode-pills">
             <button
